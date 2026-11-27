@@ -1,0 +1,208 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FLOW-SYSTEM-DESIGN.md</title>
+<style>
+  :root{--bg:#f6f7f9;--card:#fff;--fg:#1d2330;--mut:#6b7280;--bd:#e3e6eb}
+  @media (prefers-color-scheme: dark){:root{--bg:#14161a;--card:#1d2026;--fg:#e6e8ec;--mut:#9aa1ad;--bd:#2c3038}}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}
+  .top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--bd);padding:10px 16px}
+  .top h1{margin:0 0 6px;font-size:16px} .toc{display:flex;flex-wrap:wrap;gap:4px 14px}
+  .toc a{color:var(--mut);text-decoration:none;font-size:13px} .toc a:hover{color:var(--fg)}
+  main{padding:16px;display:grid;gap:16px}
+  .card{background:var(--card);border:1px solid var(--bd);border-radius:10px;overflow:hidden;scroll-margin-top:90px}
+  .card header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--bd)}
+  .card h2{margin:0;font-size:14px;font-weight:600}
+  .btns{display:flex;gap:4px;flex-shrink:0} button{border:1px solid var(--bd);background:var(--bg);color:var(--fg);border-radius:6px;padding:3px 9px;cursor:pointer}
+  .stage{height:70vh;cursor:grab;background:#fff} .stage:active{cursor:grabbing}
+  .stage pre{margin:0;height:100%} .stage svg{width:100%!important;height:100%!important;max-width:none!important}
+  .card:fullscreen{border-radius:0;display:flex;flex-direction:column} .card:fullscreen .stage{flex:1;height:auto}
+  .card.err{border-color:#d33} .errmsg{white-space:pre-wrap;color:#b00;padding:16px;font:12px/1.5 monospace}
+  .hint{color:var(--mut);font-size:12px}
+</style></head><body>
+<div class="top"><h1>auth/FLOW-SYSTEM-DESIGN.md <span class="hint">— cuộn chuột để zoom, kéo để di chuyển, double-click để zoom vào</span></h1><nav class="toc"><a href="#d1">1. 0. Kiến trúc tổng quan</a><a href="#d2">2. 1.1. Đăng ký &amp; Đăng nhập</a><a href="#d3">3. 1.2. Vòng đời token</a><a href="#d4">4. 1.3. Xác minh email &amp; Quên mật khẩu</a><a href="#d5">5. 2. Phase 2 — Google &amp; Luật gộp tài khoản</a><a href="#d6">6. 3.1. Gửi &amp; xác minh OTP</a><a href="#d7">7. 3.2. Giữ token Zalo OA</a><a href="#d8">8. 4. Phase 4 — Zalo Mini App</a></nav></div>
+<main>
+<section class="card" id="d1">
+  <header><h2>1. 0. Kiến trúc tổng quan</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">flowchart LR
+    P1["Email + mật khẩu"] --&gt;|scrypt| U
+    P2["Google"] --&gt;|verify JWT Google| U
+    P3["SĐT + OTP"] --&gt;|so mã OTP| U
+    P4["Zalo Mini App"] --&gt;|Zalo Graph API| U
+    U["Tìm / gộp / tạo user"] --&gt; SS["startSession&lt;br/&gt;access 15p + refresh 30d"]</pre></div>
+</section>
+
+<section class="card" id="d2">
+  <header><h2>2. 1.1. Đăng ký &amp; Đăng nhập</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">flowchart LR
+    subgraph Reg["POST /register"]
+        R1["Băm scrypt"] --&gt; R2["INSERT users"]
+        R2 --&gt;|trùng email| R409["409 EMAIL_TAKEN"]
+        R2 --&gt; R3["Gửi mail xác minh (nền)"]
+        R3 --&gt; R4["startSession"]
+    end
+    subgraph Log["POST /login"]
+        L1["Tìm user theo email"] --&gt; L2{"Mật khẩu đúng?"}
+        L2 --&gt;|sai| L401["401 INVALID_CREDENTIALS"]
+        L2 --&gt;|đúng| L3["startSession"]
+    end</pre></div>
+</section>
+
+<section class="card" id="d3">
+  <header><h2>3. 1.2. Vòng đời token</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">flowchart TD
+    A["Gọi API + access token"] --&gt; B{"Còn hạn?"}
+    B --&gt;|có| OK["200"]
+    B --&gt;|"401 INVALID_TOKEN"| D["POST /auth/refresh"]
+    D --&gt; E{"Hash khớp?"}
+    E --&gt;|khớp| F["Cặp token mới, +30 ngày"] --&gt; A
+    E --&gt;|"lệch, session còn sống"| H["Thu hồi session&lt;br/&gt;401 REFRESH_TOKEN_REUSED"]
+    E --&gt;|"hết hạn / đã logout"| J["401 INVALID_REFRESH_TOKEN"]
+    H --&gt; L["Về màn đăng nhập"]
+    J --&gt; L</pre></div>
+</section>
+
+<section class="card" id="d4">
+  <header><h2>4. 1.3. Xác minh email &amp; Quên mật khẩu</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">flowchart LR
+    subgraph Verify["Xác minh email"]
+        EV1["Mở link trong mail"] --&gt; EV2["POST /email/verify"] --&gt; EV3["Set email_verified_at"]
+    end
+    subgraph Reset["Quên mật khẩu"]
+        FP1["POST /password/forgot"] --&gt; FP2["Luôn 204&lt;br/&gt;có user thì gửi mail"]
+        FP2 --&gt; FP3["POST /password/reset"] --&gt; FP4["Đổi mật khẩu&lt;br/&gt;đá mọi thiết bị"]
+    end</pre></div>
+</section>
+
+<section class="card" id="d5">
+  <header><h2>5. 2. Phase 2 — Google &amp; Luật gộp tài khoản</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">flowchart TD
+    G1["POST /social/google"] --&gt; G2{"idToken hợp lệ?"}
+    G2 --&gt;|không| GE["401 INVALID_PROVIDER_TOKEN"]
+    G2 --&gt;|có| G3{"Đã liên kết Google?"}
+    G3 --&gt;|có| M1["Lấy user đó"]
+    G3 --&gt;|chưa| G4{"Email trùng user cũ?"}
+    G4 --&gt;|"có, đã xác minh"| M2["Gộp, giữ mật khẩu"]
+    G4 --&gt;|"có, chưa xác minh"| M3["Gộp, xoá mật khẩu&lt;br/&gt;đá mọi phiên cũ"]
+    G4 --&gt;|không| M4["Tạo user mới"]
+    M1 &amp; M2 &amp; M3 &amp; M4 --&gt; DONE["startSession"]</pre></div>
+</section>
+
+<section class="card" id="d6">
+  <header><h2>6. 3.1. Gửi &amp; xác minh OTP</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">flowchart TD
+    subgraph Send["POST /phone/otp"]
+        S1{"Spam?&lt;br/&gt;dưới 60s hoặc 5 lần/giờ"} --&gt;|có| SE["429 OTP_COOLDOWN / OTP_LIMIT"]
+        S1 --&gt;|không| S2["Sinh mã 6 số, sống 5p"]
+        S2 --&gt; S3{"Gửi ZNS OK?"}
+        S3 --&gt;|lỗi| S5["Xoá mã&lt;br/&gt;503 OTP_SEND_FAILED"]
+        S3 --&gt;|ok| S4["200"]
+    end
+    subgraph Ver["POST /phone/verify"]
+        V1{"Mã đúng?&lt;br/&gt;tối đa 5 lần thử"} --&gt;|sai| VE["400 OTP_INVALID"]
+        V1 --&gt;|đúng| V2{"Có user SĐT này?"}
+        V2 --&gt;|có| V3["Lấy user"]
+        V2 --&gt;|chưa| V4["Tạo user mới"]
+        V3 &amp; V4 --&gt; V5["startSession"]
+    end</pre></div>
+</section>
+
+<section class="card" id="d7">
+  <header><h2>7. 3.2. Giữ token Zalo OA</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">flowchart LR
+    A["Cần OA token"] --&gt; B{"Còn hạn &gt; 5p?"}
+    B --&gt;|có| C["Dùng luôn"]
+    B --&gt;|"hết / ZNS báo -124"| D["Khoá dòng trong DB"]
+    D --&gt; E{"Nơi khác vừa refresh?"}
+    E --&gt;|có| G["Dùng token mới trong DB"]
+    E --&gt;|chưa| H["Gọi Zalo đổi token&lt;br/&gt;lưu cả refresh mới"]</pre></div>
+</section>
+
+<section class="card" id="d8">
+  <header><h2>8. 4. Phase 4 — Zalo Mini App</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">flowchart TD
+    Z1["POST /social/zalo&lt;br/&gt;accessToken, phoneToken?"] --&gt; Z2["Graph API lấy zaloId"]
+    Z2 --&gt; Z3["Có phoneToken thì đổi ra SĐT"]
+    Z3 --&gt; M1{"Đã liên kết Zalo?"}
+    M1 --&gt;|có| U1["Lấy user đó"]
+    M1 --&gt;|chưa| M2{"SĐT trùng user cũ?"}
+    M2 --&gt;|có| U2["Gộp vào user đó"]
+    M2 --&gt;|chưa| U3["Tạo user mới"]
+    U1 &amp; U2 &amp; U3 --&gt; DONE["startSession"]</pre></div>
+</section></main>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/svg-pan-zoom@3.6.1/dist/svg-pan-zoom.min.js"></script>
+<script>
+  mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'loose', maxTextSize: 200000 });
+  // Render từng chart riêng: 1 chart lỗi không làm hỏng zoom của các chart khác.
+  (async () => {
+    const cards = [...document.querySelectorAll('.card')];
+    for (const [i, card] of cards.entries()) {
+      const pre = card.querySelector('.mermaid');
+      const code = pre.textContent;
+      try {
+        const { svg: out } = await mermaid.render('m' + i, code);
+        pre.innerHTML = out;
+      } catch (err) {
+        document.getElementById('dm' + i)?.remove();
+        card.classList.add('err');
+        pre.innerHTML = '<div class="errmsg"><b>Lỗi cú pháp mermaid</b>\n' +
+          String(err?.message || err).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]) + '</div>';
+        continue;
+      }
+      const svg = pre.querySelector('svg');
+      if (!svg) continue;
+      svg.removeAttribute('style'); svg.removeAttribute('height');
+      const pz = svgPanZoom(svg, { zoomEnabled: true, controlIconsEnabled: false, fit: true, center: true,
+        minZoom: 0.1, maxZoom: 40, zoomScaleSensitivity: 0.3 });
+      const refit = () => { pz.resize(); pz.fit(); const rz = pz.getSizes().realZoom; if (rz > 1.2) pz.zoom(pz.getZoom() * 1.2 / rz); pz.center(); };
+      refit();
+      card.querySelector('.btns').addEventListener('click', (e) => {
+        const a = e.target.dataset.act;
+        if (a === 'in') pz.zoomIn(); else if (a === 'out') pz.zoomOut(); else if (a === 'reset') refit();
+        else if (a === 'full') document.fullscreenElement ? document.exitFullscreen() : card.requestFullscreen();
+      });
+      card.addEventListener('fullscreenchange', () => setTimeout(refit, 50));
+      window.addEventListener('resize', refit);
+    }
+  })();
+</script></body></html>

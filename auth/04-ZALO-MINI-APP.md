@@ -39,20 +39,16 @@ Phần lớn code đã có từ phase 2. Phase này chủ yếu là **viết 1 c
 
 ```mermaid
 sequenceDiagram
-    participant U as Người dùng
-    participant M as Mini App (zmp-sdk)
+    participant M as Mini App
     participant S as Auth server
     participant Z as graph.zalo.me
-    U->>M: Mở mini app
-    M->>M: authorize(scope.userInfo, scope.userPhonenumber)
-    M->>M: getAccessToken() → accessToken
-    M->>M: getPhoneNumber() → { token } (sống 2 phút, dùng 1 lần)
-    M->>S: POST /api/auth/social/zalo { accessToken, phoneToken }
-    S->>Z: GET /v2.0/me?fields=id,name,picture<br/>header access_token, appsecret_proof
-    Z-->>S: { id, name, picture.data.url }
-    S->>Z: GET /v2.0/me/info<br/>header access_token, code=phoneToken, secret_key
-    Z-->>S: { data: { number: "849..." } }
-    S->>S: tìm theo (zalo, id) → theo SĐT → tạo mới
+    M->>M: authorize, lấy accessToken + phoneToken
+    M->>S: POST /social/zalo { accessToken, phoneToken }
+    S->>Z: GET /me (kèm appsecret_proof)
+    Z-->>S: id, name, avatar
+    S->>Z: GET /me/info (đổi phoneToken)
+    Z-->>S: SĐT 849...
+    S->>S: Tìm theo Zalo id → SĐT → tạo mới
     S-->>M: { user, tokens, isNewUser }
 ```
 
@@ -92,57 +88,91 @@ const res = await fetch(`${API}/api/auth/social/zalo`, {
 
 ### 9.1. env
 
-`ZALO_MINI_APP_SECRET` (tuỳ chọn). **Bỏ trống = tắt login Zalo**: route trả `404 UNKNOWN_PROVIDER`.
+- `.env.example`: thêm `ZALO_MINI_APP_SECRET=` (để trống), kèm comment "Secret key của Zalo Mini App. Bỏ trống = tắt login Zalo".
+- `src/config/env.ts`: thêm `ZALO_MINI_APP_SECRET` là chuỗi tuỳ chọn (giống `ZALO_APP_ID`). Không thêm điều kiện nào vào `superRefine`.
+
+**Bỏ trống = tắt login Zalo**: `defaultProviders()` không tạo `ZaloProvider` (9.5), nên `findProvider` trả `404 UNKNOWN_PROVIDER`.
 
 ### 9.2. `identity-provider.ts`
 
-`ExternalProfile` thêm `phone?: string`. **Chỉ điền khi provider đã xác minh SĐT.** Zalo xác minh rồi (SĐT gắn với tài khoản Zalo); Google thì không có field này.
+Chỉ sửa 1 chỗ: `ExternalProfile` thêm `phone?: string` (dạng `84xxxxxxxxx`). **Chỉ điền khi provider đã xác minh SĐT.** Zalo xác minh rồi (SĐT gắn với tài khoản Zalo); Google thì không điền field này.
+
+`ProviderName = "google" | "zalo"`, `IdentityProvider` và `findProvider` giữ nguyên từ phase 2.
 
 ### 9.3. `src/modules/auth/providers/zalo.provider.ts`: `ZaloProvider`
 
-- **Constructor:** `{ appSecret }`.
+Dùng lại `fetchJson` (`@/lib/http`) và `normalizeVnPhone` (`@/lib/phone`) từ phase 3.
+
+**Hằng và schema zod (cấp module):**
+
+| Tên | Là gì |
+| --- | --- |
+| `GRAPH` | Gốc URL Graph API v2.0 (bảng ở mục Flow) |
+| `Body` | Body client gửi: `accessToken` bắt buộc, `phoneToken` tuỳ chọn, cả hai là chuỗi không rỗng, tối đa 2048 ký tự |
+| `MeResponse` | Kết quả `/me`: `id`, `name`, `picture` (ảnh nằm ở `picture.data.url`), `error`, `message` |
+| `PhoneResponse` | Kết quả `/me/info`: `data` (SĐT nằm ở `data.number`), `error`, `message` |
+
+- **Mọi field của 2 schema response đều không bắt buộc**, vì body lỗi khác hẳn body thành công. Không có `id` / `data` là chuyện kiểm tra sau, không để zod ném lỗi (zod ném lỗi trong `call` sẽ thành 503, sai nghĩa).
+- `picture` và `data` cho phép cả **thiếu lẫn `null`** (zod `.nullish()`): body lỗi có thể mang `data: null`. Chỉ cho phép "thiếu" thì `null` làm parse hỏng → 503 thay vì 400.
+- `number` nhận **chuỗi hoặc số**, rồi đổi sang chuỗi. Không dùng `z.coerce.string()`: nó biến giá trị thiếu thành chữ `"undefined"` và cho qua.
+
+**Class `ZaloProvider`** implement `IdentityProvider`, `name` là `"zalo"`. Constructor nhận `config` chỉ có `appSecret` (secret của Mini App).
 
 **`authenticate(body)`**
 
-- **Body:** `{ accessToken: string 1–2048, phoneToken?: string 1–2048 }`.
+- **Nhận:** body thô. Parse bằng `Body`; sai dạng → `400 VALIDATION_ERROR` (error handler phase 1).
+- **Trả về:** `ExternalProfile` với `provider: "zalo"`, `providerUserId` = `id` của Zalo, `emailVerified: false`, `name`, `avatarUrl` (lấy từ `picture`, có thể không có), `phone`. **Không có `email`** (Zalo không cung cấp email).
+- **Lỗi:** `401 INVALID_PROVIDER_TOKEN`, `400 INVALID_PHONE_TOKEN`, `503 PROVIDER_UNAVAILABLE` (từ `call`).
 - **Làm thế nào:**
-  1. Gọi `GET /me?fields=id,name,picture` với header `access_token` và `appsecret_proof`.
-  2. `error` khác 0 hoặc không có `id` → `401 INVALID_PROVIDER_TOKEN`.
-  3. Có `phoneToken`:
-     - gọi `GET /me/info` với 3 header `access_token`, `code`, `secret_key`;
-     - lỗi hoặc không có `data` → `400 INVALID_PHONE_TOKEN`;
-     - có `data` → `normalizeVnPhone(data.number)`. Số nước ngoài (trả `null`) thì bỏ qua SĐT nhưng vẫn cho đăng nhập.
-  4. Trả profile: `providerUserId: id`, `emailVerified: false` (Zalo không cung cấp email), `name`, `avatarUrl: picture.data.url`, `phone`.
-- **Schema zod:** mọi field đều để `optional` (vì body lỗi khác body thành công), rồi tự kiểm tra sau.
-  - `MeResponse = { id?, name?, picture?: { data: { url } }, error?, message? }`.
-  - `PhoneResponse = { data?: { number }, error?, message? }`. `number` dùng `z.coerce.string()` phòng khi Zalo trả số thay vì chuỗi.
+  1. Gọi `call` tới `GRAPH` + `/me` với `fields=id,name,picture`, schema `MeResponse`, header `access_token` và `appsecret_proof` (= `proof(accessToken)`).
+  2. `error` khác 0, **hoặc** không có `id` → `401 INVALID_PROVIDER_TOKEN`.
+  3. `phone` mặc định không có. Nếu client gửi `phoneToken`:
+     - gọi `call` tới `GRAPH` + `/me/info`, schema `PhoneResponse`, header `access_token`, `code` (= phone token), `secret_key` (= `appSecret`);
+     - `error` khác 0, **hoặc** không có `data` → `400 INVALID_PHONE_TOKEN`;
+     - `phone` = `normalizeVnPhone(data.number)`. Số nước ngoài (hàm trả `null`) thì bỏ qua SĐT nhưng **vẫn cho đăng nhập**.
+  4. Trả profile.
 
-**`call(url, schema, headers)`** (private): bọc `fetchJson`. Lỗi mạng / timeout / JSON lạ → `503 PROVIDER_UNAVAILABLE`.
+**`proof(accessToken)`** (private): HMAC-SHA256 của access token với khoá `appSecret`, dạng hex. Đây là `appsecret_proof`.
+
+**`call(url, schema, headers)`** (private, generic theo schema): gọi `fetchJson` với các header đó. **Mọi lỗi** (mạng, timeout, HTTP không 2xx, JSON sai schema) → `503 PROVIDER_UNAVAILABLE` (`ServiceUnavailableError`).
 
 - **Vì sao tách 401 và 503?** 401 nghĩa là "token sai": client sẽ bắt đăng nhập lại. 503 nghĩa là "Zalo đang có vấn đề": client chỉ cần thử lại sau. Gộp làm một thì Zalo chập chờn 1 phút là người dùng bị đá ra.
 
 ### 9.4. `auth.service.ts`: `findOrCreateUser`
 
-Thêm **bước gộp theo SĐT**, đặt sau bước gộp theo email và trước bước tạo mới:
+`loginWithProvider` không đổi (vẫn chạy `findOrCreateUser` trong `withTransaction`, dính `23505` thì chạy lại 1 lần). Tham số và kết quả `{ user, isNewUser }` của `findOrCreateUser` giữ nguyên. Thay đổi: thêm **bước gộp theo SĐT** (giữa gộp theo email và tạo mới), và lưu `phone` khi tạo user mới.
 
-```
-1. (provider, providerUserId) đã liên kết → user đó
-2. email đã xác minh trùng user có sẵn → liên kết          (Google)
-3. profile.phone trùng users.phone → liên kết vào user đó  (Zalo)   ← MỚI
-4. tạo user mới, có phone = profile.phone                           ← MỚI: lưu luôn SĐT
-```
+**`findOrCreateUser(p, tx)`** (private), sau phase 4 có 4 bước, mọi câu SQL chạy trên `tx`:
 
-**Vì sao gộp theo SĐT an toàn?** `users.phone` chỉ chứa số **đã xác minh** (bằng OTP ở phase 3, hoặc do Zalo xác nhận), và `profile.phone` cũng do Zalo xác nhận. Hai bên đều đã chứng minh sở hữu SĐT. Khác với email ở phase 2, ở đây không có trường hợp "chưa xác minh".
+1. **Đã liên kết:** `identitiesRepo.touch` tìm thấy identity và `usersRepo.findById` ra user → trả user đó, `isNewUser: false`. (Giữ nguyên.)
+2. **Gộp theo email đã xác minh** (Google): như phase 2. User có sẵn chưa xác minh email thì xoá mật khẩu, đánh dấu đã xác minh, thu hồi mọi phiên; rồi `attachIdentity`; đọc lại user, `isNewUser: false`. (Giữ nguyên.)
+3. **Gộp theo SĐT** ← MỚI (Zalo): profile có `phone` và `usersRepo.findByPhone` ra user `byPhone` → `attachIdentity(byPhone.id, p, tx)` → trả `byPhone`, `isNewUser: false`. **Không sửa** tên / avatar của `byPhone`.
+4. **Tạo mới:** `usersRepo.create` như phase 2 (email chỉ lưu khi đã xác minh, không mật khẩu, tên lấy từ profile → phần trước `@` của email → "Người dùng", avatar, cờ đã xác minh email) **cộng thêm `phone` của profile** ← MỚI; rồi `identitiesRepo.create`; `isNewUser: true`.
+
+Cập nhật comment JSDoc của hàm thành 4 bước. `usersRepo.findByPhone` và field `phone` của `usersRepo.create` đã có từ phase 3, **không phải sửa `users.repo.ts`**.
+
+**`attachIdentity(userId, p, tx)`** (private, đã có từ phase 2 cho bước 2; phase 4 dùng thêm cho bước 3)
+
+- **Nhận:** id của user **có sẵn** để gộp vào, profile, `tx`.
+- **Trả về:** không có gì.
+- **Lỗi:** `409 PROVIDER_ALREADY_LINKED` khi user đó đã liên kết 1 tài khoản **khác** cùng provider.
+- **Làm thế nào:**
+  1. `identitiesRepo.listForUser(userId, tx)`.
+  2. Có identity nào cùng `p.provider` → `409 PROVIDER_ALREADY_LINKED` (`ConflictError`).
+  3. Không thì `identitiesRepo.create` với `userId`, provider, `providerUserId`, email của profile.
+- **Vì sao phải kiểm tra trước?** Bảng identities có `UNIQUE (user_id, provider)`. Không kiểm tra thì `create` dính `23505`, `loginWithProvider` tưởng là 2 request đua nhau nên chạy lại, lần 2 vẫn dính, và lỗi bay ra thành **500**. Với Zalo chuyện này **hay xảy ra thật**: id Zalo là id theo từng Mini App (đổi Mini App là id mới), hoặc một tài khoản Zalo khác cũng mang SĐT đó. Ném lỗi trong transaction nên mọi thay đổi trước đó (kể cả bước xoá mật khẩu ở bước 2) đều bị rollback.
+
+**Vì sao gộp theo SĐT an toàn?** `users.phone` chỉ chứa số **đã xác minh** (bằng OTP ở phase 3, hoặc do Zalo xác nhận), và `phone` trong profile cũng do Zalo xác nhận. Hai bên đều đã chứng minh sở hữu SĐT. Khác với email ở phase 2, ở đây không có trường hợp "chưa xác minh".
 
 ### 9.5. `app.ts`
 
-`defaultProviders()` thêm 1 dòng: `ZALO_MINI_APP_SECRET` có giá trị thì `list.push(new ZaloProvider({ appSecret }))`.
+`defaultProviders()` thêm 1 nhánh sau nhánh Google: có `ZALO_MINI_APP_SECRET` thì thêm một `ZaloProvider` với `appSecret` là biến đó. Phần còn lại của `app.ts` giữ nguyên từ phase 3: `AppDeps`, `defaultOtpSender`, và `createApp` (trong đó `authRouter` và `meRouter` đều nhận `rateLimitMax` = `authRateLimitMax`; `meRouter` dùng nó cho các route `/me/phone` từ phase 3).
 
-**Không phải sửa route, service hay `me.service`.** `POST /social/zalo` và `/me/identities/zalo` đã chạy được nhờ `findProvider`. `DELETE /me/identities/zalo` đã có `"zalo"` trong enum từ phase 2.
+**Không phải sửa `auth.routes.ts`, `me.routes.ts`, `me.service.ts`, `users.repo.ts`, `identities.repo.ts`, cũng không có migration mới.** `POST /social/:provider` và `POST /me/identities/:provider` đã chạy được với `zalo` nhờ `findProvider`. `DELETE /me/identities/:provider` đã có `"zalo"` trong enum `providerParam` từ phase 2. Ngoài `zalo.provider.ts` (mới), chỉ sửa: `.env.example`, `env.ts`, `identity-provider.ts`, `auth.service.ts`, `app.ts`, `tests/helpers.ts`.
 
 **Cạm bẫy:**
 
-- **Zalo user id là id theo từng app.** Cùng một người dùng 2 Mini App khác nhau thì có 2 id khác nhau. Đổi sang Mini App khác (hoặc chạy 2 Mini App chung 1 server) thì user không khớp với id cũ được. Muốn nối lại thì phải nhờ SĐT (bước 3 ở 9.4).
+- **Zalo user id là id theo từng app.** Cùng một người dùng 2 Mini App khác nhau thì có 2 id khác nhau. Đổi sang Mini App khác (hoặc chạy 2 Mini App chung 1 server) thì user không khớp với id cũ được. Bước 3 ở 9.4 chỉ nối được khi user đó **chưa có** identity `zalo` nào: đã có thì `attachIdentity` trả `409 PROVIDER_ALREADY_LINKED`. Client nên báo "SĐT này đã gắn với tài khoản Zalo khác"; gộp 2 tài khoản là tính năng chưa làm.
 - Quên `appsecret_proof` → Zalo từ chối. Tính sai (dùng secret của app OA thay vì của Mini App) → cũng bị từ chối.
 - Phone token sống **2 phút** và chỉ dùng được 1 lần. Client lấy token xong phải gửi ngay; gửi lại cùng token → `INVALID_PHONE_TOKEN`.
 - Không có quyền `scope.userInfo` → Graph chỉ trả `id`, nên `name` trống. Code đã có tên mặc định `"Người dùng"`.
@@ -150,20 +180,23 @@ Thêm **bước gộp theo SĐT**, đặt sau bước gộp theo email và trư�
 
 **Test:**
 
-- `helpers.ts`: `FakeProvider` đọc thêm `body.accessToken`. `testApp()` trả thêm `zalo`.
-- `tests/zalo-provider.test.ts` (mock `fetch`):
-  - Có `id`, `name`, `picture` → profile đúng. URL đúng; header đúng `{ access_token, appsecret_proof: HMAC(secret, token) }`.
-  - Có `phoneToken` → `phone: "84912345678"`; header lần gọi thứ 2 là `{ access_token, code, secret_key }`.
-  - `{ error: -501 }` → 401 `INVALID_PROVIDER_TOKEN`.
-  - Phone token lỗi → `INVALID_PHONE_TOKEN`.
+- `tests/helpers.ts`:
+  - `FakeProvider.authenticate`: lấy key từ `idToken` (Google), không có thì từ `accessToken` (Zalo). Key lạ → `401 INVALID_PROVIDER_TOKEN` như cũ.
+  - `testApp()`: tạo thêm `zalo` (một `FakeProvider` tên `"zalo"`), truyền cả `google` và `zalo` vào `providers`, trả thêm `zalo`.
+- `tests/zalo-provider.test.ts` (unit, không cần DB). Helper: `json` tạo `Response` 200 từ object, `provider` là `ZaloProvider` với secret thử, `headersOf` lấy header của 1 lần gọi `fetch`, `mockGraph(me, phone?)` giả `fetch`: URL có `/me/info` thì trả `phone`, còn lại trả `me`.
+  - Có `id`, `name`, `picture` → profile đúng, không có `phone`. Lần gọi đầu đúng URL `/me?fields=id,name,picture`, header đúng `access_token` và `appsecret_proof` (HMAC của token với secret).
+  - Có `phoneToken` → `phone` đúng; lần gọi thứ 2 gửi header `access_token`, `code`, `secret_key`.
+  - Graph trả `error: -501` → 401 `INVALID_PROVIDER_TOKEN`.
+  - Phone token lỗi (`error: -201`) → 400 `INVALID_PHONE_TOKEN`.
   - `fetch` reject → 503.
-- `tests/zalo.test.ts`:
-  - Lần đầu có SĐT → user mới có `phone`, `email: null`.
+- `tests/zalo.test.ts`: `zalo.profiles` đăng ký sẵn `"at-with-phone"` (`z-1`, `Lan`, phone `84912345678`) và `"at-no-phone"` (`z-2`, `Minh`); helper `zaloLogin(accessToken)` gọi `POST /api/auth/social/zalo`.
+  - Lần đầu có SĐT → 200, `isNewUser: true`, user `{ name: "Lan", phone, email: null }`.
   - Không chia sẻ SĐT → `phone: null`.
-  - Lần sau → cùng user.
-  - User đã đăng ký bằng SĐT + OTP, sau đó đăng nhập Zalo cùng SĐT → **cùng user**, `identities` có `zalo`.
-  - User email liên kết Zalo → sau đó đăng nhập Zalo ra user email.
-  - User có Zalo + SĐT: gỡ Zalo → 204; gỡ tiếp SĐT → `LAST_LOGIN_METHOD`.
+  - Lần sau → cùng user, `isNewUser: false`.
+  - User đã đăng ký bằng SĐT + OTP, sau đó đăng nhập Zalo cùng SĐT → **cùng user**, `isNewUser: false`, `GET /api/me` có `identities` đúng `["zalo"]`.
+  - User đã có Zalo (đăng nhập bằng tài khoản Zalo X, chia sẻ SĐT P), sau đó tài khoản Zalo Y khác (`z-3`) cũng chia sẻ SĐT P đăng nhập → 409 `PROVIDER_ALREADY_LINKED`.
+  - User email liên kết Zalo (`POST /api/me/identities/zalo` → 200) → sau đó đăng nhập Zalo ra user email.
+  - User có Zalo + SĐT: gỡ Zalo → 204; gỡ tiếp SĐT (`DELETE /api/me/phone`) → `LAST_LOGIN_METHOD`.
   - Token sai → 401.
 
 **Thử với Zalo thật:** điền `ZALO_MINI_APP_SECRET`, chạy mini app bằng `zmp start`. Mini app phải gọi được tới server, nên server cần URL https công khai (ví dụ deploy lên VPS, hoặc dùng tunnel như `cloudflared`). Bấm đăng nhập và xem log server.
@@ -200,20 +233,20 @@ export class AppleProvider implements IdentityProvider {
 }
 ```
 
-**3. Thêm 1 dòng vào `defaultProviders()`** ở `app.ts`:
+**3. Thêm biến env** `APPLE_CLIENT_ID` vào `.env.example` và `src/config/env.ts` (`z.string().optional()`), giống `ZALO_MINI_APP_SECRET`. Rồi **thêm 1 nhánh vào `defaultProviders()`** ở `app.ts`:
 
 ```ts
 if (env.APPLE_CLIENT_ID) list.push(new AppleProvider(env.APPLE_CLIENT_ID));
 ```
 
-**4. Viết test** theo mẫu `google-provider.test.ts`: mock phần verify, kiểm tra profile đúng và token sai ra 401.
+**4. Viết test** theo mẫu `google-provider.test.ts` (provider dùng thư viện verify) hoặc `zalo-provider.test.ts` (provider gọi HTTP, mock `fetch`): kiểm tra profile đúng và token sai ra 401. Muốn test luồng route thì thêm `new FakeProvider("apple")` vào `testApp()` trong `tests/helpers.ts`.
 
 Checklist cho provider mới:
 
-- [ ] `providerUserId` là id **không đổi** (`sub`), không phải email.
+- [ ] `providerUserId` là id **không đổi** (`sub`), không phải email. Nếu id đổi theo app (như Zalo), user đổi app sẽ bị gộp theo email / SĐT vào tài khoản đã có identity cùng provider → `attachIdentity` trả `409 PROVIDER_ALREADY_LINKED`.
 - [ ] `emailVerified` chỉ `true` khi provider **xác nhận rõ ràng**.
 - [ ] `phone` chỉ điền khi provider đã xác minh SĐT.
-- [ ] Token sai → `UnauthorizedError("...", "INVALID_PROVIDER_TOKEN")`; provider không phản hồi → `503`.
+- [ ] Token sai → `UnauthorizedError` với code `INVALID_PROVIDER_TOKEN` (401); provider không phản hồi → `ServiceUnavailableError` với code `PROVIDER_UNAVAILABLE` (503), như `call` của `ZaloProvider`.
 - [ ] Kiểm tra `audience` / `client_id`: token cấp cho app khác phải bị từ chối.
 - [ ] Secret để trong env, không hard-code.
 
@@ -259,6 +292,8 @@ Checklist cho provider mới:
 | `OTP_INVALID` dù nhập đúng mã | Mã đã bị thay bằng mã mới (bấm "gửi lại"), hoặc đã nhập sai 5 lần, hoặc quá 5 phút | Xin mã mới |
 | `/social/zalo` trả 401 dù token mới lấy | Sai `ZALO_MINI_APP_SECRET` (dùng secret của app OA) → `appsecret_proof` sai | Dùng secret key của **Mini App** |
 | `INVALID_PHONE_TOKEN` | Phone token quá 2 phút hoặc đã dùng | Client gọi `getPhoneNumber()` ngay trước khi gửi |
+| `/social/zalo` trả 409 `PROVIDER_ALREADY_LINKED` | SĐT từ Zalo trùng user đã liên kết 1 tài khoản Zalo **khác** (đổi sang Mini App khác nên id Zalo mới, hoặc 2 tài khoản Zalo cùng SĐT) | Dùng đúng Mini App cũ; hoặc user vào tài khoản cũ, gỡ Zalo (`DELETE /api/me/identities/zalo`) rồi đăng nhập lại. Gộp 2 tài khoản là tính năng chưa làm |
+| `/social/google` trả 409 `PROVIDER_ALREADY_LINKED` | Email Google trùng user đã liên kết 1 tài khoản Google **khác** | User vào tài khoản đó, gỡ Google cũ rồi đăng nhập lại |
 | Cùng 1 người, 2 tài khoản | Đăng nhập Zalo **không** chia sẻ SĐT, lần khác đăng nhập SĐT + OTP | User vào tài khoản Zalo → gắn SĐT qua `/me/phone/otp`. Nếu SĐT đã thuộc tài khoản kia thì báo `PHONE_IN_USE`; gộp 2 tài khoản là tính năng chưa làm |
 
 ---
@@ -446,13 +481,14 @@ const Body = z.object({
 const MeResponse = z.object({
   id: z.string().optional(),
   name: z.string().optional(),
-  picture: z.object({ data: z.object({ url: z.string() }) }).optional(),
+  picture: z.object({ data: z.object({ url: z.string() }) }).nullish(),
   error: z.number().optional(),
   message: z.string().optional(),
 });
 
 const PhoneResponse = z.object({
-  data: z.object({ number: z.coerce.string() }).optional(),
+  // Body lỗi có thể mang `data: null`. `number` có lúc là số, có lúc là chuỗi.
+  data: z.object({ number: z.union([z.string(), z.number()]).transform(String) }).nullish(),
   error: z.number().optional(),
   message: z.string().optional(),
 });
@@ -632,15 +668,7 @@ export class AuthService {
         await usersRepo.markEmailVerified(existing.id, tx);
         await sessionsRepo.revokeAllForUser(existing.id, undefined, tx);
       }
-      await identitiesRepo.create(
-        {
-          userId: existing.id,
-          provider: p.provider,
-          providerUserId: p.providerUserId,
-          email: p.email,
-        },
-        tx,
-      );
+      await this.attachIdentity(existing.id, p, tx);
       const user = (await usersRepo.findById(existing.id, tx)) as UserRow;
       return { user, isNewUser: false };
     }
@@ -648,15 +676,7 @@ export class AuthService {
     // SĐT do provider xác nhận (Zalo) trùng user đã có -> gộp. users.phone luôn là số đã xác minh.
     const byPhone = p.phone ? await usersRepo.findByPhone(p.phone, tx) : undefined;
     if (byPhone) {
-      await identitiesRepo.create(
-        {
-          userId: byPhone.id,
-          provider: p.provider,
-          providerUserId: p.providerUserId,
-          email: p.email,
-        },
-        tx,
-      );
+      await this.attachIdentity(byPhone.id, p, tx);
       return { user: byPhone, isNewUser: false };
     }
 
@@ -677,6 +697,25 @@ export class AuthService {
       tx,
     );
     return { user, isNewUser: true };
+  }
+
+  /**
+   * Gắn tài khoản provider vào user CÓ SẴN (gộp theo email / SĐT).
+   * User đó đã liên kết 1 tài khoản KHÁC cùng provider -> 409, không để UNIQUE (user_id, provider)
+   * nổ thành 500. Ném lỗi trong transaction nên mọi thay đổi trước đó đều bị rollback.
+   */
+  private async attachIdentity(userId: string, p: ExternalProfile, tx: Db) {
+    const linked = await identitiesRepo.listForUser(userId, tx);
+    if (linked.some((i) => i.provider === p.provider)) {
+      throw new ConflictError(
+        `Already linked another ${p.provider} account`,
+        "PROVIDER_ALREADY_LINKED",
+      );
+    }
+    await identitiesRepo.create(
+      { userId, provider: p.provider, providerUserId: p.providerUserId, email: p.email },
+      tx,
+    );
   }
 
   // ---------- Đăng nhập bằng SĐT + OTP ----------
@@ -876,7 +915,10 @@ export function createApp(overrides: Partial<AppDeps> = {}) {
     "/api/auth",
     authRouter(new AuthService({ ...deps, otp }), { rateLimitMax: deps.authRateLimitMax }),
   );
-  app.use("/api/me", meRouter(new MeService({ ...deps, otp })));
+  app.use(
+    "/api/me",
+    meRouter(new MeService({ ...deps, otp }), { rateLimitMax: deps.authRateLimitMax }),
+  );
   app.use("/api/admin", adminRouter());
 
   app.use(notFoundHandler);
@@ -1137,6 +1179,20 @@ describe("đăng nhập Zalo Mini App", () => {
       .get("/api/me")
       .set("Authorization", `Bearer ${res.body.tokens.accessToken}`);
     expect(me.body.identities.map((i: { provider: string }) => i.provider)).toEqual(["zalo"]);
+  });
+
+  it("tài khoản Zalo khác cùng SĐT với user đã có Zalo -> 409 PROVIDER_ALREADY_LINKED", async () => {
+    await zaloLogin("at-with-phone"); // user có Zalo z-1 + SĐT PHONE
+    // Zalo id khác (Mini App khác, hoặc tài khoản Zalo khác) nhưng cùng SĐT.
+    zalo.profiles.set("at-other-same-phone", {
+      providerUserId: "z-3",
+      emailVerified: false,
+      name: "Lan 2",
+      phone: PHONE,
+    });
+    const res = await zaloLogin("at-other-same-phone");
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe("PROVIDER_ALREADY_LINKED");
   });
 
   it("user email liên kết Zalo -> lần sau login Zalo ra user email đó", async () => {

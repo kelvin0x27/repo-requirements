@@ -1,0 +1,164 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>README.md</title>
+<style>
+  :root{--bg:#f6f7f9;--card:#fff;--fg:#1d2330;--mut:#6b7280;--bd:#e3e6eb}
+  @media (prefers-color-scheme: dark){:root{--bg:#14161a;--card:#1d2026;--fg:#e6e8ec;--mut:#9aa1ad;--bd:#2c3038}}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}
+  .top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--bd);padding:10px 16px}
+  .top h1{margin:0 0 6px;font-size:16px} .toc{display:flex;flex-wrap:wrap;gap:4px 14px}
+  .toc a{color:var(--mut);text-decoration:none;font-size:13px} .toc a:hover{color:var(--fg)}
+  main{padding:16px;display:grid;gap:16px}
+  .card{background:var(--card);border:1px solid var(--bd);border-radius:10px;overflow:hidden;scroll-margin-top:90px}
+  .card header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--bd)}
+  .card h2{margin:0;font-size:14px;font-weight:600}
+  .btns{display:flex;gap:4px;flex-shrink:0} button{border:1px solid var(--bd);background:var(--bg);color:var(--fg);border-radius:6px;padding:3px 9px;cursor:pointer}
+  .stage{height:70vh;cursor:grab;background:#fff} .stage:active{cursor:grabbing}
+  .stage pre{margin:0;height:100%} .stage svg{width:100%!important;height:100%!important;max-width:none!important}
+  .card:fullscreen{border-radius:0;display:flex;flex-direction:column} .card:fullscreen .stage{flex:1;height:auto}
+  .card.err{border-color:#d33} .errmsg{white-space:pre-wrap;color:#b00;padding:16px;font:12px/1.5 monospace}
+  .hint{color:var(--mut);font-size:12px}
+</style></head><body>
+<div class="top"><h1>auth/README.md <span class="hint">— cuộn chuột để zoom, kéo để di chuyển, double-click để zoom vào</span></h1><nav class="toc"><a href="#d1">1. Kiến trúc</a><a href="#d2">2. Mô hình dữ liệu (cuối phase 4)</a><a href="#d3">3. Luồng</a></nav></div>
+<main>
+<section class="card" id="d1">
+  <header><h2>1. Kiến trúc</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">flowchart LR
+    C["Web / Mini App"] --&gt;|đăng nhập| AS["AuthService"]
+    C --&gt;|Bearer token| MS["MeService"]
+    AS --&gt; P["Provider&lt;br/&gt;Google / Zalo"]
+    AS --&gt; OTP["OtpService → ZNS"]
+    AS --&gt; M["Mailer SMTP"]
+    AS --&gt; SS["session.service"]
+    AS &amp; MS &amp; SS --&gt; DB[("Postgres")]</pre></div>
+</section>
+
+<section class="card" id="d2">
+  <header><h2>2. Mô hình dữ liệu (cuối phase 4)</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">erDiagram
+    USERS ||--o{ SESSIONS : logs_in_on
+    USERS ||--o{ USER_TOKENS : receives
+    USERS ||--o{ AUTH_IDENTITIES : links
+
+    USERS {
+        uuid id PK
+        text email UK "nullable"
+        timestamptz email_verified_at "nullable"
+        text password_hash "nullable"
+        text phone UK "nullable, 84xxxxxxxxx"
+        text name
+        text avatar_url "nullable"
+        text role "user | admin"
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    SESSIONS {
+        uuid id PK
+        uuid user_id FK
+        text token_hash "SHA-256"
+        text user_agent "nullable"
+        text ip "nullable"
+        timestamptz created_at
+        timestamptz last_used_at
+        timestamptz expires_at
+        timestamptz revoked_at "nullable"
+    }
+    USER_TOKENS {
+        bigint id PK
+        uuid user_id FK
+        text purpose "verify_email | reset_password"
+        text token_hash UK "SHA-256"
+        timestamptz expires_at
+        timestamptz used_at "nullable"
+        timestamptz created_at
+    }
+    AUTH_IDENTITIES {
+        bigint id PK
+        uuid user_id FK
+        text provider "google | zalo"
+        text provider_user_id
+        text email "nullable"
+        timestamptz created_at
+        timestamptz last_login_at
+    }
+    OTP_CODES {
+        bigint id PK
+        text phone
+        text purpose "login | link"
+        text code_hash "HMAC"
+        int attempts
+        timestamptz expires_at
+        timestamptz consumed_at "nullable"
+        timestamptz created_at
+    }
+    ZALO_OA_TOKENS {
+        int id PK "always 1"
+        text access_token
+        text refresh_token
+        timestamptz expires_at
+        timestamptz updated_at
+    }</pre></div>
+</section>
+
+<section class="card" id="d3">
+  <header><h2>3. Luồng</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">flowchart LR
+    PR["Mở PR"] --&gt; CI["CI: check, test, build"]
+    M["Merge main"] --&gt; D1["CI"] --&gt; D2["Build image&lt;br/&gt;push GHCR"]
+    D2 --&gt; D3["SSH VPS&lt;br/&gt;compose pull + up"]
+    D3 --&gt; V3{"/health OK&lt;br/&gt;trong 60s?"}
+    V3 --&gt;|có| OK["✓ xong"]
+    V3 --&gt;|không| FAIL["✗ in log, job đỏ"]</pre></div>
+</section></main>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/svg-pan-zoom@3.6.1/dist/svg-pan-zoom.min.js"></script>
+<script>
+  mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'loose', maxTextSize: 200000 });
+  // Render từng chart riêng: 1 chart lỗi không làm hỏng zoom của các chart khác.
+  (async () => {
+    const cards = [...document.querySelectorAll('.card')];
+    for (const [i, card] of cards.entries()) {
+      const pre = card.querySelector('.mermaid');
+      const code = pre.textContent;
+      try {
+        const { svg: out } = await mermaid.render('m' + i, code);
+        pre.innerHTML = out;
+      } catch (err) {
+        document.getElementById('dm' + i)?.remove();
+        card.classList.add('err');
+        pre.innerHTML = '<div class="errmsg"><b>Lỗi cú pháp mermaid</b>\n' +
+          String(err?.message || err).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]) + '</div>';
+        continue;
+      }
+      const svg = pre.querySelector('svg');
+      if (!svg) continue;
+      svg.removeAttribute('style'); svg.removeAttribute('height');
+      const pz = svgPanZoom(svg, { zoomEnabled: true, controlIconsEnabled: false, fit: true, center: true,
+        minZoom: 0.1, maxZoom: 40, zoomScaleSensitivity: 0.3 });
+      const refit = () => { pz.resize(); pz.fit(); const rz = pz.getSizes().realZoom; if (rz > 1.2) pz.zoom(pz.getZoom() * 1.2 / rz); pz.center(); };
+      refit();
+      card.querySelector('.btns').addEventListener('click', (e) => {
+        const a = e.target.dataset.act;
+        if (a === 'in') pz.zoomIn(); else if (a === 'out') pz.zoomOut(); else if (a === 'reset') refit();
+        else if (a === 'full') document.fullscreenElement ? document.exitFullscreen() : card.requestFullscreen();
+      });
+      card.addEventListener('fullscreenchange', () => setTimeout(refit, 50));
+      window.addEventListener('resize', refit);
+    }
+  })();
+</script></body></html>

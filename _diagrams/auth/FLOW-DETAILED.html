@@ -1,0 +1,368 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FLOW-DETAILED.md</title>
+<style>
+  :root{--bg:#f6f7f9;--card:#fff;--fg:#1d2330;--mut:#6b7280;--bd:#e3e6eb}
+  @media (prefers-color-scheme: dark){:root{--bg:#14161a;--card:#1d2026;--fg:#e6e8ec;--mut:#9aa1ad;--bd:#2c3038}}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}
+  .top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--bd);padding:10px 16px}
+  .top h1{margin:0 0 6px;font-size:16px} .toc{display:flex;flex-wrap:wrap;gap:4px 14px}
+  .toc a{color:var(--mut);text-decoration:none;font-size:13px} .toc a:hover{color:var(--fg)}
+  main{padding:16px;display:grid;gap:16px}
+  .card{background:var(--card);border:1px solid var(--bd);border-radius:10px;overflow:hidden;scroll-margin-top:90px}
+  .card header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--bd)}
+  .card h2{margin:0;font-size:14px;font-weight:600}
+  .btns{display:flex;gap:4px;flex-shrink:0} button{border:1px solid var(--bd);background:var(--bg);color:var(--fg);border-radius:6px;padding:3px 9px;cursor:pointer}
+  .stage{height:70vh;cursor:grab;background:#fff} .stage:active{cursor:grabbing}
+  .stage pre{margin:0;height:100%} .stage svg{width:100%!important;height:100%!important;max-width:none!important}
+  .card:fullscreen{border-radius:0;display:flex;flex-direction:column} .card:fullscreen .stage{flex:1;height:auto}
+  .card.err{border-color:#d33} .errmsg{white-space:pre-wrap;color:#b00;padding:16px;font:12px/1.5 monospace}
+  .hint{color:var(--mut);font-size:12px}
+</style></head><body>
+<div class="top"><h1>auth/FLOW-DETAILED.md <span class="hint">— cuộn chuột để zoom, kéo để di chuyển, double-click để zoom vào</span></h1><nav class="toc"><a href="#d1">1. a) Token nằm ở đâu</a><a href="#d2">2. b) Vòng đời</a><a href="#d3">3. c) Client dùng token thế nào</a><a href="#d4">4. 1.1. Đăng ký — POST /api/auth/register</a><a href="#d5">5. 1.2. Đăng nhập — POST /api/auth/login</a><a href="#d6">6. 1.3. Refresh &amp; Logout</a><a href="#d7">7. 1.4. Xác minh email &amp; Quên mật khẩu</a><a href="#d8">8. 2.1. Đăng nhập Google — POST /api/auth/social/google</a><a href="#d9">9. 2.2. Liên kết / Huỷ liên kết — /api/me/identities/:provider</a><a href="#d10">10. 3.1. Xin mã OTP — POST /api/auth/phone/otp</a><a href="#d11">11. 3.2. Lấy token OA của Zalo</a><a href="#d12">12. 3.3. Nhập OTP — POST /api/auth/phone/verify</a><a href="#d13">13. 4.1. Đăng nhập — POST /api/auth/social/zalo</a></nav></div>
+<main>
+<section class="card" id="d1">
+  <header><h2>1. a) Token nằm ở đâu</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">flowchart LR
+    subgraph Client
+        AT["Access token&lt;br/&gt;15 phút"]
+        RT["Refresh token&lt;br/&gt;30 ngày"]
+    end
+    API["Các API&lt;br/&gt;(chỉ verify JWT)"]
+    REF["/refresh, /logout"]
+    ROW[("sessions&lt;br/&gt;1 dòng / thiết bị&lt;br/&gt;lưu hash của secret")]
+
+    AT --&gt; API
+    RT --&gt; REF --&gt; ROW</pre></div>
+</section>
+
+<section class="card" id="d2">
+  <header><h2>2. b) Vòng đời</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">flowchart LR
+    L(["Đăng nhập"]) --&gt; A["Đang sống"]
+    A --&gt;|"refresh OK&lt;br/&gt;(đổi token mới)"| A
+    A --&gt;|"bị thu hồi"| R["Revoked"]
+    A --&gt;|"30 ngày không dùng"| E["Expired"]
+    R --&gt; X(["401 → đăng nhập lại"])
+    E --&gt; X</pre></div>
+</section>
+
+<section class="card" id="d3">
+  <header><h2>3. c) Client dùng token thế nào</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">sequenceDiagram
+    participant App
+    participant API
+    participant Auth as /api/auth
+
+    App-&gt;&gt;Auth: login
+    Auth--&gt;&gt;App: access A1 + refresh R1
+    App-&gt;&gt;API: gọi API (A1)
+    API--&gt;&gt;App: 200
+    Note over App,API: 15 phút sau
+    App-&gt;&gt;API: gọi API (A1)
+    API--&gt;&gt;App: 401 INVALID_TOKEN
+    App-&gt;&gt;Auth: refresh (R1)
+    Auth--&gt;&gt;App: A2 + R2 (R1 hết hiệu lực)
+    App-&gt;&gt;API: gọi lại (A2)
+    API--&gt;&gt;App: 200</pre></div>
+</section>
+
+<section class="card" id="d4">
+  <header><h2>4. 1.1. Đăng ký — POST /api/auth/register</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">sequenceDiagram
+    participant C as Client
+    participant S as Server
+    participant DB
+    participant M as Email
+
+    C-&gt;&gt;S: email, password, name
+    alt sai format
+        S--&gt;&gt;C: 422 VALIDATION_ERROR
+    end
+    S-&gt;&gt;S: băm mật khẩu (scrypt)
+    S-&gt;&gt;DB: tạo user
+    alt email đã có
+        S--&gt;&gt;C: 409 EMAIL_TAKEN
+    end
+    S--)M: gửi link xác minh (chạy nền)
+    S-&gt;&gt;DB: tạo session
+    S--&gt;&gt;C: 201 { user, tokens }</pre></div>
+</section>
+
+<section class="card" id="d5">
+  <header><h2>5. 1.2. Đăng nhập — POST /api/auth/login</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">sequenceDiagram
+    participant C as Client
+    participant S as Server
+    participant DB
+
+    C-&gt;&gt;S: email, password
+    S-&gt;&gt;DB: tìm user theo email
+    S-&gt;&gt;S: so mật khẩu (luôn băm, kể cả khi không có user)
+    alt sai email hoặc mật khẩu
+        S--&gt;&gt;C: 401 INVALID_CREDENTIALS
+    end
+    S-&gt;&gt;DB: tạo session
+    S--&gt;&gt;C: 200 { user, tokens }</pre></div>
+</section>
+
+<section class="card" id="d6">
+  <header><h2>6. 1.3. Refresh &amp; Logout</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">sequenceDiagram
+    participant C as Client
+    participant S as Server
+    participant DB
+
+    C-&gt;&gt;S: POST /refresh (sid.secret)
+    S-&gt;&gt;DB: đổi hash mới nếu hash cũ khớp
+    alt khớp
+        S--&gt;&gt;C: 200 cặp token mới
+    else session còn sống nhưng hash lệch
+        S-&gt;&gt;DB: thu hồi session
+        S--&gt;&gt;C: 401 REFRESH_TOKEN_REUSED
+    else hết hạn / đã thu hồi
+        S--&gt;&gt;C: 401 INVALID_REFRESH_TOKEN
+    end
+
+    C-&gt;&gt;S: POST /logout (sid.secret)
+    S-&gt;&gt;DB: thu hồi nếu hash khớp
+    S--&gt;&gt;C: 204 (luôn 204)</pre></div>
+</section>
+
+<section class="card" id="d7">
+  <header><h2>7. 1.4. Xác minh email &amp; Quên mật khẩu</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">sequenceDiagram
+    participant C as Client
+    participant S as Server
+    participant DB
+    participant M as Email
+
+    Note over C,M: Xác minh email
+    C-&gt;&gt;S: POST /email/verify (token)
+    S-&gt;&gt;DB: dùng token 1 lần, đánh dấu email đã xác minh
+    S--&gt;&gt;C: 204 hoặc 400 INVALID_TOKEN
+
+    Note over C,M: Quên mật khẩu
+    C-&gt;&gt;S: POST /password/forgot (email)
+    S--)M: gửi link reset 30 phút (nếu có user)
+    S--&gt;&gt;C: 204 (luôn 204)
+
+    Note over C,M: Đặt lại mật khẩu
+    C-&gt;&gt;S: POST /password/reset (token, newPassword)
+    S-&gt;&gt;DB: dùng token, đổi mật khẩu, thu hồi mọi session
+    S--&gt;&gt;C: 204 hoặc 400 INVALID_TOKEN</pre></div>
+</section>
+
+<section class="card" id="d8">
+  <header><h2>8. 2.1. Đăng nhập Google — POST /api/auth/social/google</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">sequenceDiagram
+    participant C as Client
+    participant G as Google
+    participant S as Server
+    participant DB
+
+    C-&gt;&gt;G: Sign-In popup
+    G--&gt;&gt;C: idToken
+    C-&gt;&gt;S: idToken
+    S-&gt;&gt;G: verify idToken
+    alt không hợp lệ
+        S--&gt;&gt;C: 401 INVALID_PROVIDER_TOKEN
+    end
+    S-&gt;&gt;DB: tìm hoặc tạo user
+    S-&gt;&gt;DB: tạo session
+    S--&gt;&gt;C: 200 { user, tokens, isNewUser }</pre></div>
+</section>
+
+<section class="card" id="d9">
+  <header><h2>9. 2.2. Liên kết / Huỷ liên kết — /api/me/identities/:provider</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">flowchart TD
+    subgraph Link["POST: liên kết"]
+        A1["Verify token Google/Zalo"] --&gt; A2{"Tài khoản này&lt;br/&gt;thuộc ai?"}
+        A2 --&gt;|"user khác"| A3["409 IDENTITY_IN_USE"]
+        A2 --&gt;|"chính mình"| A4["200 (không đổi gì)"]
+        A2 --&gt;|"chưa ai"| A5["Liên kết → 200"]
+    end
+    subgraph Unlink["DELETE: huỷ liên kết"]
+        B1{"Còn cách đăng nhập khác?"}
+        B1 --&gt;|"không"| B2["400 LAST_LOGIN_METHOD"]
+        B1 --&gt;|"có"| B3["Xoá → 204"]
+    end</pre></div>
+</section>
+
+<section class="card" id="d10">
+  <header><h2>10. 3.1. Xin mã OTP — POST /api/auth/phone/otp</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">sequenceDiagram
+    participant C as Client
+    participant S as Server
+    participant DB
+    participant Z as Zalo ZNS
+
+    C-&gt;&gt;S: phone
+    S-&gt;&gt;DB: kiểm tra giới hạn gửi
+    alt gửi lại dưới 60 giây
+        S--&gt;&gt;C: 429 OTP_COOLDOWN
+    else quá 5 lần / giờ
+        S--&gt;&gt;C: 429 OTP_LIMIT
+    end
+    S-&gt;&gt;DB: lưu HMAC của mã 6 số (hết hạn 5 phút)
+    S-&gt;&gt;Z: gửi mã
+    alt Zalo lỗi
+        S-&gt;&gt;DB: xoá mã vừa lưu
+        S--&gt;&gt;C: 503 OTP_SEND_FAILED
+    end
+    S--&gt;&gt;C: 200 { expiresIn: 300, resendAfter: 60 }</pre></div>
+</section>
+
+<section class="card" id="d11">
+  <header><h2>11. 3.2. Lấy token OA của Zalo</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">flowchart TD
+    A["Cần token OA"] --&gt; B{"Token trong RAM&lt;br/&gt;còn &gt; 5 phút?"}
+    B --&gt;|"có"| OK["Dùng luôn"]
+    B --&gt;|"không"| C["Khoá dòng token trong DB"]
+    C --&gt; D{"Máy khác vừa&lt;br/&gt;refresh xong?"}
+    D --&gt;|"có"| OK
+    D --&gt;|"không"| E["Gọi Zalo OAuth refresh&lt;br/&gt;lưu token mới vào DB"] --&gt; OK</pre></div>
+</section>
+
+<section class="card" id="d12">
+  <header><h2>12. 3.3. Nhập OTP — POST /api/auth/phone/verify</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">sequenceDiagram
+    participant C as Client
+    participant S as Server
+    participant DB
+
+    C-&gt;&gt;S: phone, code
+    S-&gt;&gt;DB: tăng số lần thử (tối đa 5)
+    S-&gt;&gt;S: so HMAC của mã
+    alt sai / hết hạn / quá 5 lần
+        S--&gt;&gt;C: 400 OTP_INVALID
+    end
+    S-&gt;&gt;DB: đánh dấu mã đã dùng
+    S-&gt;&gt;DB: tìm user theo SĐT, chưa có thì tạo
+    S-&gt;&gt;DB: tạo session
+    S--&gt;&gt;C: 200 { user, tokens, isNewUser }</pre></div>
+</section>
+
+<section class="card" id="d13">
+  <header><h2>13. 4.1. Đăng nhập — POST /api/auth/social/zalo</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">sequenceDiagram
+    participant M as Mini App
+    participant S as Server
+    participant Z as Zalo Graph
+    participant DB
+
+    M-&gt;&gt;M: xin quyền, lấy accessToken (+ phoneToken)
+    M-&gt;&gt;S: accessToken, phoneToken?
+    S-&gt;&gt;Z: lấy profile
+    alt token sai
+        S--&gt;&gt;M: 401 INVALID_PROVIDER_TOKEN
+    end
+    opt có phoneToken
+        S-&gt;&gt;Z: lấy SĐT
+    end
+    S-&gt;&gt;DB: tìm hoặc tạo user
+    S-&gt;&gt;DB: tạo session
+    S--&gt;&gt;M: 200 { user, tokens, isNewUser }</pre></div>
+</section></main>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/svg-pan-zoom@3.6.1/dist/svg-pan-zoom.min.js"></script>
+<script>
+  mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'loose', maxTextSize: 200000 });
+  // Render từng chart riêng: 1 chart lỗi không làm hỏng zoom của các chart khác.
+  (async () => {
+    const cards = [...document.querySelectorAll('.card')];
+    for (const [i, card] of cards.entries()) {
+      const pre = card.querySelector('.mermaid');
+      const code = pre.textContent;
+      try {
+        const { svg: out } = await mermaid.render('m' + i, code);
+        pre.innerHTML = out;
+      } catch (err) {
+        document.getElementById('dm' + i)?.remove();
+        card.classList.add('err');
+        pre.innerHTML = '<div class="errmsg"><b>Lỗi cú pháp mermaid</b>\n' +
+          String(err?.message || err).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]) + '</div>';
+        continue;
+      }
+      const svg = pre.querySelector('svg');
+      if (!svg) continue;
+      svg.removeAttribute('style'); svg.removeAttribute('height');
+      const pz = svgPanZoom(svg, { zoomEnabled: true, controlIconsEnabled: false, fit: true, center: true,
+        minZoom: 0.1, maxZoom: 40, zoomScaleSensitivity: 0.3 });
+      const refit = () => { pz.resize(); pz.fit(); const rz = pz.getSizes().realZoom; if (rz > 1.2) pz.zoom(pz.getZoom() * 1.2 / rz); pz.center(); };
+      refit();
+      card.querySelector('.btns').addEventListener('click', (e) => {
+        const a = e.target.dataset.act;
+        if (a === 'in') pz.zoomIn(); else if (a === 'out') pz.zoomOut(); else if (a === 'reset') refit();
+        else if (a === 'full') document.fullscreenElement ? document.exitFullscreen() : card.requestFullscreen();
+      });
+      card.addEventListener('fullscreenchange', () => setTimeout(refit, 50));
+      window.addEventListener('resize', refit);
+    }
+  })();
+</script></body></html>

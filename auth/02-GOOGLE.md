@@ -37,21 +37,19 @@ Cần làm xong [Phase 1](01-SETUP-EMAIL-PASSWORD.md) trước.
 
 ```mermaid
 sequenceDiagram
-    participant U as Người dùng
     participant W as Web
     participant G as Google
     participant S as Auth server
-    U->>W: Bấm "Đăng nhập với Google"
-    W->>G: Google Identity Services (popup)
-    G-->>W: id_token (JWT do Google ký)
-    W->>S: POST /api/auth/social/google { idToken }
-    S->>G: Tải khoá công khai (cache, không phải lần nào cũng tải)
-    S->>S: Kiểm tra chữ ký, aud = client ID của mình, iss, exp
-    S->>S: Tìm / gộp / tạo user, startSession
+    W->>G: Popup đăng nhập
+    G-->>W: idToken
+    W->>S: POST /social/google { idToken }
+    S->>G: Lấy khoá công khai (có cache)
+    S->>S: Verify chữ ký, aud, exp
+    S->>S: Tìm / gộp / tạo user
     S-->>W: { user, tokens, isNewUser }
 ```
 
-**Vì sao không dùng flow redirect (authorization code)?** Flow redirect cần server xử lý callback và giữ `state`, PKCE. Mini-app khó redirect qua lại. Flow ID token đơn giản hơn và đủ dùng, vì mình chỉ cần biết "người này là ai". Không cần gọi API Google thay mặt người dùng.
+**Vì sao không dùng flow redirect?** Phải xử lý callback, `state`, PKCE, mini-app lại khó redirect. Mình chỉ cần biết "người này là ai", nên ID token là đủ.
 
 **Phía client (tham khảo, chưa chạy thử trong guide này):**
 
@@ -81,13 +79,14 @@ sequenceDiagram
 
 | # | Tình huống | Xử lý |
 | --- | --- | --- |
-| 1 | `(google, sub)` đã có trong `auth_identities` | Trả user đó. Cập nhật `last_login_at` |
-| 2 | Google **xác nhận** email (`email_verified: true`) và có user cùng email, user đó **đã** xác minh email | Liên kết Google vào user đó. Mật khẩu cũ vẫn dùng được |
-| 3 | Như (2) nhưng user đó **chưa** xác minh email | Liên kết, **xoá mật khẩu**, đánh dấu email đã xác minh, **thu hồi mọi phiên** |
-| 4 | Không khớp gì | Tạo user mới: email đã xác minh, `password_hash = NULL`, tên và avatar lấy từ Google. Trả `isNewUser: true` |
-| 5 | Google **không** xác nhận email | Bước 7: trả `400 EMAIL_NOT_VERIFIED`. Từ bước 8 (khi `users.email` được NULL): tạo user mới **không có email**, không gộp |
+| 1 | `(google, sub)` đã có trong `auth_identities` | Trả user đó (`isNewUser: false`). Cập nhật `last_login_at` |
+| 2 | Profile **không có email**, hoặc Google **không** xác nhận email (`emailVerified !== true`) | Bước 7: trả `400 EMAIL_NOT_VERIFIED`. Từ bước 8 (khi `users.email` được NULL): tạo user mới **không có email**, không gộp. Chỉ xét sau (1), nên identity đã liên kết vẫn đăng nhập được |
+| 3 | Có user cùng email, user đó **đã** xác minh email | Liên kết Google vào user đó (`attachIdentity`). Mật khẩu cũ vẫn dùng được. `isNewUser: false` |
+| 4 | Như (3) nhưng user đó **chưa** xác minh email | **Xoá mật khẩu**, đánh dấu email đã xác minh, **thu hồi mọi phiên**, rồi liên kết (`attachIdentity`). `isNewUser: false` |
+| 3b, 4b | Như (3)/(4) nhưng user đó **đã liên kết một tài khoản Google khác** (khác `sub`) | `409 PROVIDER_ALREADY_LINKED`. Lỗi ném trong transaction nên các thay đổi của (4) cũng bị rollback: mật khẩu, trạng thái email, các phiên giữ nguyên |
+| 5 | Không khớp gì | Tạo user mới: email đã xác minh, `password_hash = NULL`, tên và avatar lấy từ Google. Trả `isNewUser: true` |
 
-**Vì sao có trường hợp (3)?** Kịch bản chiếm tài khoản:
+**Vì sao có trường hợp (4)?** Kịch bản chiếm tài khoản:
 
 1. Kẻ gian đăng ký `nannhan@gmail.com` + mật khẩu của hắn. Hắn không xác minh được email (không vào được hộp thư của nạn nhân).
 2. Nạn nhân sau đó bấm "Đăng nhập với Google" bằng đúng `nannhan@gmail.com`.
@@ -99,6 +98,8 @@ Vì vậy: Google vừa chứng minh nạn nhân sở hữu email, còn mật kh
 
 **Vì sao định danh bằng `sub`, không bằng email?** Người dùng đổi email của tài khoản Google được, còn `sub` thì không bao giờ đổi.
 
+**Vì sao có (3b, 4b)?** Ví dụ: user đăng ký `an@gmail.com`, liên kết tài khoản Google A (email khác). Sau đó đăng nhập bằng tài khoản Google B có email `an@gmail.com`. Ràng buộc `UNIQUE (user_id, provider)` không cho user có 2 tài khoản Google. Không kiểm tra trước thì INSERT dính lỗi UNIQUE, mà `loginWithProvider` lại coi lỗi UNIQUE là "2 request chạy song song" → chạy lại, lần 2 vẫn lỗi → `500`. Kiểm tra trước để trả `409` rõ ràng.
+
 <a id="p1-b7"></a>
 
 ## Bước 7. Đăng nhập Google
@@ -106,21 +107,24 @@ Vì vậy: Google vừa chứng minh nạn nhân sở hữu email, còn mật kh
 **Luồng `POST /api/auth/social/:provider`:**
 
 ```
-findProvider(providers, "google") ── không có ──→ 404 UNKNOWN_PROVIDER
+findProvider ── không có provider tên đó ──→ 404 UNKNOWN_PROVIDER
       │
       ▼
-provider.authenticate(req.body) ── token sai ──→ 401 INVALID_PROVIDER_TOKEN
-      │ ExternalProfile { provider, providerUserId, email, emailVerified, name, avatarUrl }
+provider.authenticate(body) ── token sai ──→ 401 INVALID_PROVIDER_TOKEN
+      │ ExternalProfile
       ▼
-withTransaction: findOrCreateUser(profile)      (bảng gộp tài khoản ở trên)
-      │ lỗi UNIQUE (2 request lần đầu chạy cùng lúc) → chạy lại 1 lần
+findOrCreateUser (trong 1 transaction, theo bảng gộp tài khoản ở trên)
+      │   ├─ email chưa xác minh ──→ 400 EMAIL_NOT_VERIFIED
+      │   ├─ attachIdentity: user đã có Google khác ──→ 409 PROVIDER_ALREADY_LINKED
+      │   └─ lỗi UNIQUE (2 request lần đầu chạy cùng lúc) ──→ chạy lại 1 lần
       ▼
-startSession(user) → { user, tokens, isNewUser }
+startSession → { user, tokens, isNewUser }
 ```
 
-### 7.1. env
+### 7.1. env (`.env.example` + `src/config/env.ts`)
 
-`GOOGLE_CLIENT_IDS`: chuỗi các client ID cách nhau bằng dấu phẩy, mặc định rỗng. Parse thành `string[]`: `split(",")`, `trim`, bỏ phần tử rỗng. **Mảng rỗng = tắt login Google** (route trả `404 UNKNOWN_PROVIDER`).
+- `.env.example` thêm dòng `GOOGLE_CLIENT_IDS=` (để trống).
+- `env.ts` thêm `GOOGLE_CLIENT_IDS`: chuỗi, mặc định rỗng, rồi biến thành mảng `string[]`: tách theo dấu phẩy, trim từng phần, bỏ phần rỗng. **Mảng rỗng = tắt login Google** (route trả `404 UNKNOWN_PROVIDER`).
 
 ### 7.2. `migrations/003_auth_identities.sql`
 
@@ -129,56 +133,68 @@ startSession(user) → { user, tokens, isNewUser }
 
 | Cột | Ghi chú |
 | --- | --- |
-| `id BIGSERIAL PK` | |
-| `user_id UUID FK → users ON DELETE CASCADE` | |
-| `provider TEXT` | `'google'`, `'zalo'` |
-| `provider_user_id TEXT` | Google: `sub`. Zalo: id theo app |
-| `email TEXT` | Email bên provider lúc liên kết. Chỉ để hiển thị ("Đã liên kết với an@gmail.com") |
-| `created_at`, `last_login_at` | |
+| `id BIGSERIAL PRIMARY KEY` | |
+| `user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE` | |
+| `provider TEXT NOT NULL` | `'google'`, `'zalo'` |
+| `provider_user_id TEXT NOT NULL` | Google: `sub`. Zalo: id theo app |
+| `email TEXT` (được NULL) | Email bên provider lúc liên kết. Chỉ để hiển thị ("Đã liên kết với an@gmail.com") |
+| `created_at`, `last_login_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` |
 | `UNIQUE (provider, provider_user_id)` | 1 tài khoản Google chỉ thuộc 1 user |
 | `UNIQUE (user_id, provider)` | 1 user chỉ liên kết được 1 tài khoản Google |
 
 ### 7.3. `users.repo.ts`
 
-- `UserRow.password_hash: string | null`.
-- `toPublicUser` thêm `hasPassword: password_hash !== null`. Client dùng nó để hiện "Đổi mật khẩu" hay "Đặt mật khẩu".
-- `create` nhận thêm `passwordHash: string | null`, `avatarUrl?`, `emailVerified?` (`email_verified_at = CASE WHEN $5 THEN now() END`).
-- `updatePassword(id, hash | null)`: truyền `null` để xoá mật khẩu (trường hợp 3).
+- `UserRow`: `password_hash` giờ được `null` (null = chỉ đăng nhập bằng Google/Zalo).
+- `toPublicUser` thêm `hasPassword` (true khi `password_hash` khác null), đặt sau `role`, trước `createdAt`. Client dùng nó để hiện "Đổi mật khẩu" hay "Đặt mật khẩu".
+- **`create`**: `input` có thêm 2 field không bắt buộc `avatarUrl`, `emailVerified`; `passwordHash` được `null`.
+  - INSERT thêm cột `avatar_url` (thiếu thì `null`) và `email_verified_at`.
+  - `email_verified_at` = `now()` khi `emailVerified` là true, ngược lại để NULL (dùng `CASE WHEN ... THEN now() END` ngay trong câu INSERT).
+  - `register` không đổi gì (không truyền 2 field mới → user chưa xác minh, không có avatar như cũ).
+- **`updatePassword`**: chỉ đổi kiểu, `passwordHash` được `null`. Truyền `null` để xoá mật khẩu (trường hợp 4).
+- `findById`, `findByEmail`, `markEmailVerified` giữ nguyên (đã nhận `db` tuỳ chọn từ phase 1); `findOrCreateUser` gọi chúng với `tx`.
 
 ### 7.4. `src/modules/auth/providers/identity-provider.ts` ★
 
 Đây là "core chung", giống `BaseSource` bên guide giá vàng.
 
-```
-ProviderName      = "google" | "zalo"
-ExternalProfile   = { provider, providerUserId, email?, emailVerified, name?, avatarUrl? }
-IdentityProvider  = { readonly name: ProviderName; authenticate(body: unknown): Promise<ExternalProfile> }
-```
+Cả 3 đều `export`:
+
+| Tên | Loại | Nội dung |
+| --- | --- | --- |
+| `ProviderName` | `type` | `"google"` hoặc `"zalo"` |
+| `ExternalProfile` | `interface` | Profile chuẩn hoá mà mọi provider trả về: `provider`, `providerUserId` (id ổn định bên provider), `email` (không bắt buộc, luôn chữ thường), `emailVerified`, `name` và `avatarUrl` (không bắt buộc) |
+| `IdentityProvider` | `interface` | Có `name` (readonly, kiểu `ProviderName`) và hàm `authenticate(body)` trả về `ExternalProfile` |
 
 - `authenticate` nhận **body thô** của request: mỗi provider tự validate body bằng zod (Google cần `idToken`, Zalo cần `accessToken` + `phoneToken`).
-- Token sai thì ném `UnauthorizedError(..., "INVALID_PROVIDER_TOKEN")`.
-- `email` luôn là chữ thường.
+- Token sai thì ném `UnauthorizedError` với code `INVALID_PROVIDER_TOKEN` (401).
 
-**`findProvider(providers, name)`**: tìm provider theo `name`. Không thấy (gồm cả trường hợp chưa cấu hình env) → `404 UNKNOWN_PROVIDER`.
+**`findProvider`** (export)
+
+- **Nhận:** danh sách `providers` và `name`. `name` là chuỗi lấy thẳng từ URL, chưa phải `ProviderName`.
+- **Trả về:** provider có `name` trùng.
+- **Lỗi:** không thấy (gồm cả trường hợp chưa cấu hình env) → `NotFoundError`, `404 UNKNOWN_PROVIDER`.
 
 ### 7.5. `src/modules/auth/providers/google.provider.ts`: `GoogleProvider`
 
-**`interface GoogleTokenVerifier`**: phần của `OAuth2Client` mà mình dùng, tức `verifyIdToken({ idToken, audience }) → { getPayload() }`. Tách interface ra để test truyền bản giả, không phải gọi Google.
+**`Body`** (const cấp module, không export): schema zod của body, chỉ có `idToken` là chuỗi dài 1–4096 ký tự.
 
-**Constructor:** `(clientIds: string[], client: GoogleTokenVerifier = new OAuth2Client())`.
+**`GoogleTokenVerifier`** (export, `interface`): phần của `OAuth2Client` (thư viện `google-auth-library`) mà mình dùng, tức chỉ hàm `verifyIdToken` nhận `idToken` + `audience` (mảng client ID) và trả về object có `getPayload()`. Tách interface ra để test truyền bản giả, không phải gọi Google.
 
-**`authenticate(body)`**
+**`GoogleProvider`** (export, `class`, implement `IdentityProvider`)
 
+- `name` là `"google"`.
+- **Constructor** nhận `clientIds` (danh sách client ID) và `client` kiểu `GoogleTokenVerifier`, mặc định là một `OAuth2Client` mới.
+
+**`authenticate`**
+
+- **Nhận:** body thô.
+- **Trả về:** `ExternalProfile`.
+- **Lỗi:** body sai → `ZodError` (422, error handler lo). Verify lỗi hoặc payload không có `sub` → `401 INVALID_PROVIDER_TOKEN`.
 - **Làm thế nào:**
-  1. `z.object({ idToken: z.string().min(1).max(4096) }).parse(body)`.
-  2. `await client.verifyIdToken({ idToken, audience: clientIds })` trong `try`. Ném lỗi → `401 INVALID_PROVIDER_TOKEN`.
-  3. `getPayload()`. Không có `sub` → 401.
-  4. Trả profile:
-     - `providerUserId: payload.sub`
-     - `email: payload.email?.toLowerCase()`
-     - `emailVerified: payload.email_verified === true` (so sánh đúng `true`, không dùng truthy)
-     - `name`
-     - `avatarUrl: payload.picture`
+  1. Parse body bằng `Body`, lấy `idToken`.
+  2. Gọi `verifyIdToken` với `idToken` và `audience` là `clientIds`, rồi lấy payload. Bọc trong `try`: mọi lỗi → 401 như trên.
+  3. Payload không có `sub` → 401 như trên.
+  4. Trả profile: `provider` là `"google"`; `providerUserId` lấy `sub` (không dùng email làm id); `email` là email chữ thường; `emailVerified` chỉ true khi `email_verified` **đúng bằng** `true` (không dùng truthy); `name` lấy `name`; `avatarUrl` lấy `picture`.
 - `verifyIdToken` tự lo:
   - tải và cache khoá công khai của Google;
   - kiểm tra chữ ký, `exp`, `iss` (`accounts.google.com`), `aud` (thuộc danh sách client ID).
@@ -186,84 +202,163 @@ IdentityProvider  = { readonly name: ProviderName; authenticate(body: unknown): 
 
 ### 7.6. `src/modules/auth/identities.repo.ts`
 
-| Hàm | Ghi chú |
-| --- | --- |
-| `touch(provider, providerUserId, db?)` | `UPDATE ... SET last_login_at = now() ... RETURNING *`: vừa tìm vừa cập nhật trong 1 câu |
-| `find(provider, providerUserId, db?)` | |
-| `create({ userId, provider, providerUserId, email }, db?)` | |
-| `listForUser(userId, db?)` | `ORDER BY created_at` |
-| `delete(userId, provider, db?)` | Trả `boolean` |
+**`IdentityRow`** (export, `interface`): 1 dòng của `auth_identities`, đủ các cột ở 7.2 (`id`, `user_id`, `provider` kiểu `ProviderName`, `provider_user_id`, `email` được null, `created_at`, `last_login_at`).
+
+**`identitiesRepo`** (export): mọi hàm nhận `db` tuỳ chọn ở cuối (mặc định `pool`) để chạy được trong transaction.
+
+| Hàm | Nhận | Trả về | Làm gì |
+| --- | --- | --- | --- |
+| `touch` | `provider`, `providerUserId` | dòng tìm được hoặc `undefined` | Tìm theo cặp `(provider, provider_user_id)` **và** cập nhật `last_login_at` trong cùng 1 câu UPDATE ... RETURNING. Dùng khi đăng nhập |
+| `find` | `provider`, `providerUserId` | dòng hoặc `undefined` | Chỉ tìm, không cập nhật `last_login_at`. Dùng khi liên kết |
+| `create` | `{ userId, provider, providerUserId, email? }` | không trả gì | INSERT 1 dòng, thiếu `email` thì lưu NULL. Vi phạm UNIQUE thì để lỗi `23505` bay ra cho service bắt |
+| `listForUser` | `userId` | mảng `IdentityRow` | Mọi identity của user, sắp theo `created_at` |
+| `delete` | `userId`, `provider` | `boolean` | Xoá identity của user cho provider đó; true khi xoá đúng 1 dòng |
 
 ### 7.7. `auth.service.ts`
 
-- `AuthDeps` thêm `providers: IdentityProvider[]`.
-- `login`: user không có mật khẩu (`password_hash = NULL`) vẫn băm `DUMMY_PASSWORD_HASH`, rồi trả `INVALID_CREDENTIALS` như mọi trường hợp sai khác.
+- Helper mới cấp module **`isUniqueViolation`**: true khi lỗi có `code` bằng `PG_UNIQUE_VIOLATION` (`23505`). `register` đổi sang dùng helper này (thay cho so sánh `code` viết tay ở phase 1); logic `409 EMAIL_TAKEN` giữ nguyên.
+- `AuthDeps` thêm `providers` (mảng `IdentityProvider`).
+- **`login`**: user có thể không có mật khẩu (`password_hash` NULL). Khi đó vẫn băm 1 lần với `DUMMY_PASSWORD_HASH` (như khi không có user) để thời gian trả lời giống nhau. Điều kiện lỗi đổi thành "không có user **hoặc** user không có mật khẩu **hoặc** sai mật khẩu" → `401 INVALID_CREDENTIALS`.
 
-**`loginWithProvider(providerName, body, client)`**
+**`loginWithProvider`**
 
-- **Trả về:** `{ user, tokens, isNewUser }`.
+- **Nhận:** `providerName` (chuỗi từ URL), `body` thô, `client` (`ClientInfo`).
+- **Trả về:** `{ user, tokens, isNewUser }` (`user` qua `toPublicUser`, `tokens` từ `startSession`).
+- **Lỗi:** `404 UNKNOWN_PROVIDER`, `401 INVALID_PROVIDER_TOKEN`, `400 EMAIL_NOT_VERIFIED`, `409 PROVIDER_ALREADY_LINKED`.
 - **Làm thế nào:**
-  1. `findProvider(...).authenticate(body)`.
-  2. `withTransaction(tx => findOrCreateUser(profile, tx))`.
-  3. Bắt lỗi `23505` → chạy lại bước 2 đúng 1 lần.
-  4. `startSession`.
+  1. `findProvider` theo `providerName` trong `deps.providers`, gọi `authenticate(body)` → `profile`. Bước này nằm **ngoài** transaction (gọi mạng).
+  2. Chạy `findOrCreateUser(profile, tx)` trong `withTransaction`.
+  3. Lỗi ở bước 2: không phải `isUniqueViolation` → ném lại. Là lỗi UNIQUE → chạy lại bước 2 đúng 1 lần (lần 2 lỗi thì để bay ra).
+  4. `startSession` cho user tìm được, trả kết quả.
 - **Vì sao chạy lại?** 2 request "đăng nhập Google lần đầu" chạy cùng lúc thì cả 2 đều thấy "chưa có user" và cùng INSERT. Request thua dính lỗi UNIQUE, transaction của nó bị rollback. Chạy lại thì lần này nó tìm thấy user ở bước (1) của bảng gộp.
 
-**`findOrCreateUser(profile, tx)`** (private): làm đúng theo bảng gộp tài khoản ở trên. Mọi câu SQL đều chạy trên `tx`.
+**`findOrCreateUser`** (private)
+
+- **Nhận:** `p` (`ExternalProfile`), `tx`. Mọi câu SQL đều chạy trên `tx`.
+- **Trả về:** `{ user, isNewUser }` (`user` là `UserRow`).
+- **Lỗi:** `400 EMAIL_NOT_VERIFIED`; `409 PROVIDER_ALREADY_LINKED` (từ `attachIdentity`).
+- **Làm thế nào** (đúng theo bảng gộp tài khoản):
+  1. `identitiesRepo.touch` theo `(provider, providerUserId)`. Có identity và `usersRepo.findById` ra user → trả user đó, `isNewUser: false`. (Có identity mà không ra user thì đi tiếp.)
+  2. Profile không có email hoặc `emailVerified` không true → `400 EMAIL_NOT_VERIFIED`.
+  3. `usersRepo.findByEmail`. Có user `existing`:
+     - Nếu `existing` **chưa** xác minh email, theo thứ tự: `usersRepo.updatePassword` về null, `usersRepo.markEmailVerified`, `sessionsRepo.revokeAllForUser` thu hồi **mọi** phiên (không chừa phiên nào).
+     - `attachIdentity(existing.id, p, tx)`.
+     - Đọc lại user bằng `findById` (vì có thể vừa đổi mật khẩu / xác minh) → trả `isNewUser: false`.
+  4. Không có: `usersRepo.create` với email của profile, `passwordHash` null, `avatarUrl` của profile, `emailVerified` true. Tên lấy `name` đã trim; rỗng thì lấy phần trước `@` của email; vẫn rỗng thì `"User"`. Rồi gọi thẳng `identitiesRepo.create` (user mới chắc chắn chưa có identity nào, không cần `attachIdentity`) → trả `isNewUser: true`.
+
+**`attachIdentity`** (private, mới)
+
+- **Nhận:** `userId` (user **có sẵn**, tìm được qua email), `p`, `tx`.
+- **Trả về:** không trả gì.
+- **Lỗi:** `409 PROVIDER_ALREADY_LINKED`.
+- **Làm thế nào:**
+  1. `identitiesRepo.listForUser(userId, tx)`.
+  2. Đã có identity cùng `provider` (tức một tài khoản Google **khác**, vì bước 1 của `findOrCreateUser` đã không tìm thấy `sub` này) → ném `409 PROVIDER_ALREADY_LINKED`.
+  3. Ngược lại `identitiesRepo.create` với `userId`, `provider`, `providerUserId`, `email` của profile.
+- **Vì sao ném lỗi ngay trong transaction?** Ở trường hợp (4), mật khẩu đã bị xoá, email đã được đánh dấu xác minh, phiên đã bị thu hồi **trước** khi gọi `attachIdentity`. Ném lỗi trong `tx` thì toàn bộ bị rollback: tài khoản giữ nguyên như chưa có gì xảy ra.
+- **Vì sao không để UNIQUE `(user_id, provider)` tự chặn?** Lỗi UNIQUE sẽ bị `loginWithProvider` hiểu nhầm là "2 request song song", chạy lại, rồi lỗi lần 2 bay ra thành 500.
 
 ### 7.8. `auth.routes.ts`
 
-`POST /social/:provider` (có rate limit) → `service.loginWithProvider(req.params.provider, req.body, clientInfo(req))`.
+Thêm `POST /social/:provider` (đặt sau `/login`, có middleware `limit` như `/login`): gọi `loginWithProvider` với tên provider lấy từ URL (ép về chuỗi), body thô và `clientInfo(req)`; trả 200 + kết quả. Route **không** parse body: provider tự validate.
 
 ### 7.9. `me.schema.ts` + `me.service.ts` + `me.routes.ts`
 
-**`changePasswordSchema`**: `currentPassword` thành **không bắt buộc**. Schema không biết user có mật khẩu hay chưa, service mới biết.
+**`me.schema.ts`**
 
-**`deleteAccountSchema`**: `password` không bắt buộc.
+- **`changePasswordSchema`**: `currentPassword` thành **không bắt buộc** (vẫn 1–128 ký tự nếu có). Schema không biết user có mật khẩu hay chưa, service mới biết. `newPassword` và điều kiện "mật khẩu mới khác mật khẩu cũ" giữ nguyên.
+- **`deleteAccountSchema`**: `password` cũng thành không bắt buộc.
 
-**`MeService`** nhận `constructor(deps: { providers })`.
+**`me.service.ts`**
 
-| Hàm | Thay đổi / làm gì |
-| --- | --- |
-| `getProfile` | Trả thêm `identities: [{ provider, email, linkedAt }]` |
-| `changePassword` | `password_hash` có giá trị → bắt nhập đúng `currentPassword`. `NULL` → **đặt mật khẩu lần đầu**. Sau đó vẫn thu hồi phiên khác như cũ |
-| `deleteAccount` | Chỉ bắt mật khẩu khi user có mật khẩu |
-| `linkProvider(userId, name, body)` | `authenticate`. Identity đã thuộc chính user → trả profile (không làm gì). Thuộc user khác → `409 IDENTITY_IN_USE`. Còn lại → `create`. Bắt `23505` (user đã liên kết 1 tài khoản Google **khác**) → `409 PROVIDER_ALREADY_LINKED` |
-| `unlinkProvider(userId, provider)` | Trong transaction: `SELECT ... FOR UPDATE` dòng user → không có identity → 404. **Số cách đăng nhập** (`identities.length + (có mật khẩu ? 1 : 0)`) ≤ 1 → `400 LAST_LOGIN_METHOD`. Còn lại → `delete` |
+- **`MeDeps`** (export, `interface`): có `providers`. `MeService` thêm constructor nhận `deps: MeDeps` (phase 1 chưa có constructor).
+- Helper cấp module **`isUniqueViolation`**: giống bên `auth.service.ts` (lỗi có `code` `23505`), định nghĩa lại ở đây cho `linkProvider`.
+- **`getUser`** (private) giữ nguyên từ phase 1 (`404 USER_NOT_FOUND`), vẫn được `getProfile`, `changePassword`, `deleteAccount` dùng. `updateProfile`, `listSessions`, `revokeSession`, `revokeOtherSessions` không đổi.
+
+**`getProfile`** (sửa)
+
+- **Trả về:** các field của `toPublicUser` (giờ có `hasPassword`) cộng thêm `identities`: mảng `{ provider, email, linkedAt }` (`linkedAt` lấy từ `created_at`).
+- **Làm thế nào:** `getUser`, rồi `identitiesRepo.listForUser`, ghép lại.
+
+**`changePassword`** (sửa)
+
+- **Lỗi:** `404 USER_NOT_FOUND`, `401 WRONG_PASSWORD`.
+- **Làm thế nào:**
+  1. `getUser`.
+  2. User **có** mật khẩu: thiếu `currentPassword` hoặc `verifyPassword` sai → `401 WRONG_PASSWORD`.
+  3. User **không có** mật khẩu: bỏ qua kiểm tra, tức là **đặt mật khẩu lần đầu**.
+  4. Như phase 1: băm mật khẩu mới, trong `withTransaction` gọi `updatePassword` + `revokeAllForUser` (chừa phiên hiện tại).
+
+**`deleteAccount`** (sửa): `getUser`; user có mật khẩu thì thiếu hoặc sai `password` → `401 WRONG_PASSWORD`; không có mật khẩu thì bỏ qua; rồi `usersRepo.delete`.
+
+**`linkProvider`** (mới)
+
+- **Nhận:** `userId`, `providerName` (chuỗi từ URL), `body` thô.
+- **Trả về:** profile như `getProfile`.
+- **Lỗi:** `404 UNKNOWN_PROVIDER`, `401 INVALID_PROVIDER_TOKEN`, `409 IDENTITY_IN_USE`, `409 PROVIDER_ALREADY_LINKED`.
+- **Làm thế nào** (không dùng transaction):
+  1. `findProvider` + `authenticate(body)` → `profile`.
+  2. `identitiesRepo.find` theo `(provider, providerUserId)` → `owner`.
+  3. `owner` thuộc chính `userId` → trả `getProfile` luôn (đã liên kết rồi, không làm gì).
+  4. `owner` thuộc user khác → `409 IDENTITY_IN_USE`.
+  5. `identitiesRepo.create` với `userId`, `provider`, `providerUserId`, `email` của profile.
+  6. Nếu bước 5 lỗi:
+     - không phải `isUniqueViolation` → ném lại;
+     - là lỗi UNIQUE → gọi lại `identitiesRepo.find` để xem tài khoản này giờ thuộc ai:
+       - thuộc chính user → trả `getProfile` (một request song song vừa liên kết xong);
+       - thuộc user khác → `409 IDENTITY_IN_USE` (user khác vừa giành trước);
+       - không thuộc ai → `409 PROVIDER_ALREADY_LINKED` (dính UNIQUE `(user_id, provider)`: user đã liên kết một tài khoản **khác** cùng provider).
+  7. Trả `getProfile`.
+- **Vì sao phải `find` lại sau lỗi UNIQUE?** Bảng có 2 ràng buộc UNIQUE, lỗi `23505` không nói rõ dính cái nào. Kiểm tra ở bước 2–4 chưa đủ vì request khác có thể chen vào giữa bước 2 và bước 5.
+
+**`unlinkProvider`** (mới)
+
+- **Nhận:** `userId`, `provider` (`ProviderName`, đã validate ở route).
+- **Trả về:** không trả gì.
+- **Lỗi:** `404 USER_NOT_FOUND`, `404 IDENTITY_NOT_FOUND`, `400 LAST_LOGIN_METHOD`.
+- **Làm thế nào** (cả hàm trong `withTransaction`):
+  1. Đọc user bằng `tx.query` có `FOR UPDATE` (khoá dòng user). Không có → `404 USER_NOT_FOUND`.
+  2. `identitiesRepo.listForUser(userId, tx)`. Không có identity nào của `provider` → `404 IDENTITY_NOT_FOUND`.
+  3. Đếm số cách đăng nhập = số identity + 1 nếu user có mật khẩu. Còn ≤ 1 cách → `400 LAST_LOGIN_METHOD`.
+  4. `identitiesRepo.delete(userId, provider, tx)`.
 
 **Vì sao `unlinkProvider` cần `FOR UPDATE`?** User có Google + Zalo, gửi 2 request huỷ liên kết cùng lúc. Không khoá thì cả 2 đều đếm được "2 cách", cả 2 cùng xoá, và user không còn cách nào để đăng nhập.
 
-**Routes:**
+**`me.routes.ts`**: thêm const cấp module **`providerParam`** (cạnh `idParam`): schema zod cho `:provider`, chỉ nhận `"google"` hoặc `"zalo"`.
 
-| Route | Validate `:provider` |
-| --- | --- |
-| `POST /identities/:provider` | `findProvider` lo |
-| `DELETE /identities/:provider` | `z.enum(["google", "zalo"])` |
+| Route | Validate `:provider` | Gọi | Trả |
+| --- | --- | --- | --- |
+| `POST /identities/:provider` | `findProvider` lo (tên lấy thẳng từ URL) | `linkProvider` với body thô | 200 + profile (như `GET /me`) |
+| `DELETE /identities/:provider` | `providerParam` | `unlinkProvider` | 204 |
 
 ### 7.10. `app.ts`
 
-- `AppDeps` thêm `providers`.
-- `defaultProviders()`: `GOOGLE_CLIENT_IDS` có giá trị thì thêm `new GoogleProvider(env.GOOGLE_CLIENT_IDS)`.
-- `MeService` nhận `deps`.
+- `AppDeps` thêm `providers` (cạnh `mailer`, `authRateLimitMax` từ phase 1).
+- **`defaultProviders`** (hàm cấp module, không export): `GOOGLE_CLIENT_IDS` có phần tử thì tạo `GoogleProvider` với danh sách đó; không có thì trả mảng rỗng.
+- `createApp`: `providers` lấy từ `overrides` nếu có, không thì `defaultProviders()`.
+- `AuthService` nhận `deps` như cũ (giờ có `providers`); `MeService` giờ cũng nhận `deps` (phase 1 tạo không tham số).
 
 **Cạm bẫy:**
 
 - **Tin `email` từ client.** Server chỉ được tin những gì đọc ra từ ID token **sau khi đã verify**. Client gửi `{ idToken, email }` thì bỏ qua `email`.
 - Quên `audience` → nhận cả token cấp cho app khác.
 - Gộp theo email khi `email_verified` không phải `true` → bị chiếm tài khoản.
-- Gộp vào tài khoản chưa xác minh email mà không xoá mật khẩu → bị chiếm tài khoản (trường hợp 3).
+- Gộp vào tài khoản chưa xác minh email mà không xoá mật khẩu → bị chiếm tài khoản (trường hợp 4).
+- Gộp theo email mà gọi thẳng `identitiesRepo.create` thay vì `attachIdentity` → user đã có tài khoản Google khác thì dính UNIQUE, bị chạy lại rồi thành 500. Kiểm tra `PROVIDER_ALREADY_LINKED` phải nằm **trong** transaction, để các bước xoá mật khẩu / thu hồi phiên trước đó được rollback.
+- `linkProvider` coi mọi lỗi UNIQUE là `PROVIDER_ALREADY_LINKED` → báo sai khi thật ra là request song song (nên trả thành công) hoặc tài khoản vừa bị user khác giành (`IDENTITY_IN_USE`).
 - **Google chặn đăng nhập trong webview nhúng** (lỗi `disallowed_useragent`). Nút Google có thể **không chạy được bên trong Zalo Mini App**. Trong mini-app dùng Zalo (phase 4) hoặc SĐT (phase 3). Google dành cho web.
 - `verifyIdToken` cần mạng để tải khoá công khai lần đầu. Server không ra được internet thì mọi lần đăng nhập Google đều 401.
 
 **Test:**
 
-- `helpers.ts`: thêm `FakeProvider(name)`.
-  - Có `Map` `profiles`: key = token, value = profile.
-  - `authenticate({ idToken })` trả profile của key. Key lạ → 401.
-  - `testApp()` trả thêm `google`.
-- `tests/google-provider.test.ts` (unit, không cần DB):
+- `tests/helpers.ts`: thêm class **`FakeProvider`** (implement `IdentityProvider`).
+  - Constructor nhận `name` (`ProviderName`).
+  - `profiles`: một `Map` từ token (chuỗi) sang profile chưa có `provider`; test tự `set` trước.
+  - `authenticate`: lấy `idToken` trong body làm key; không có trong `profiles` → `401 INVALID_PROVIDER_TOKEN`; có → trả profile kèm `provider` là `name`.
+  - `testApp` tạo thêm một `FakeProvider` tên `"google"`, truyền vào `createApp` qua `providers` (vẫn cho `overrides` ghi đè), trả thêm `google` cạnh `app`, `mailer`.
+- `tests/google-provider.test.ts` (unit, không cần DB, `verifyIdToken` giả):
   - Payload Google đổi đúng sang `ExternalProfile` (email chữ thường); `verifyIdToken` được gọi với đúng `audience`.
-  - `verifyIdToken` ném lỗi → 401; body thiếu `idToken` → ném ZodError.
+  - `verifyIdToken` ném lỗi → 401; body thiếu `idToken` → lỗi là `ZodError`.
 - `tests/google.test.ts`:
   - Lần đầu → `isNewUser: true`, `emailVerified: true`, `hasPassword: false`, có `identities`.
   - Lần sau → cùng user.
@@ -272,6 +367,7 @@ IdentityProvider  = { readonly name: ProviderName; authenticate(body: unknown): 
   - Google chưa xác minh email → 400 `EMAIL_NOT_VERIFIED` (từ bước 8 sửa thành: tạo user không có email).
   - Gộp vào user email đã xác minh → cùng id, mật khẩu cũ vẫn đăng nhập được.
   - Gộp vào user email chưa xác minh → `hasPassword: false`, mật khẩu của kẻ gian → 401, refresh token của kẻ gian → 401.
+  - User đăng ký email + mật khẩu (chưa xác minh), liên kết Google A, rồi đăng nhập bằng Google B (khác `sub`, email đã xác minh trùng email user) → 409 `PROVIDER_ALREADY_LINKED`; mật khẩu cũ vẫn đăng nhập được (đã rollback).
   - User chỉ có Google:
     - đăng nhập bằng mật khẩu → 401;
     - `PUT /me/password { newPassword }` → 204, sau đó đăng nhập bằng mật khẩu được;
@@ -791,15 +887,7 @@ export class AuthService {
         await usersRepo.markEmailVerified(existing.id, tx);
         await sessionsRepo.revokeAllForUser(existing.id, undefined, tx);
       }
-      await identitiesRepo.create(
-        {
-          userId: existing.id,
-          provider: p.provider,
-          providerUserId: p.providerUserId,
-          email: p.email,
-        },
-        tx,
-      );
+      await this.attachIdentity(existing.id, p, tx);
       const user = (await usersRepo.findById(existing.id, tx)) as UserRow;
       return { user, isNewUser: false };
     }
@@ -819,6 +907,25 @@ export class AuthService {
       tx,
     );
     return { user, isNewUser: true };
+  }
+
+  /**
+   * Gắn tài khoản provider vào user CÓ SẴN (gộp theo email / SĐT).
+   * User đó đã liên kết 1 tài khoản KHÁC cùng provider -> 409, không để UNIQUE (user_id, provider)
+   * nổ thành 500. Ném lỗi trong transaction nên mọi thay đổi trước đó đều bị rollback.
+   */
+  private async attachIdentity(userId: string, p: ExternalProfile, tx: Db) {
+    const linked = await identitiesRepo.listForUser(userId, tx);
+    if (linked.some((i) => i.provider === p.provider)) {
+      throw new ConflictError(
+        `Already linked another ${p.provider} account`,
+        "PROVIDER_ALREADY_LINKED",
+      );
+    }
+    await identitiesRepo.create(
+      { userId, provider: p.provider, providerUserId: p.providerUserId, email: p.email },
+      tx,
+    );
   }
 
   // ---------- Xác minh email ----------
@@ -1041,6 +1148,8 @@ export interface MeDeps {
   providers: IdentityProvider[];
 }
 
+const isUniqueViolation = (err: unknown) => (err as { code?: string }).code === "23505";
+
 export class MeService {
   constructor(private readonly deps: MeDeps) {}
 
@@ -1116,14 +1225,18 @@ export class MeService {
         email: profile.email,
       });
     } catch (err) {
-      // UNIQUE (user_id, provider): user đã liên kết 1 tài khoản Google khác.
-      if ((err as { code?: string }).code === "23505") {
-        throw new ConflictError(
-          `Already linked another ${profile.provider} account`,
-          "PROVIDER_ALREADY_LINKED",
-        );
+      if (!isUniqueViolation(err)) throw err;
+      // Dính 1 trong 2 UNIQUE. Xem lại tài khoản này đang thuộc ai để báo đúng lỗi.
+      const raced = await identitiesRepo.find(profile.provider, profile.providerUserId);
+      if (raced?.user_id === userId) return this.getProfile(userId); // request song song vừa liên kết
+      if (raced) {
+        throw new ConflictError("This account is linked to another user", "IDENTITY_IN_USE");
       }
-      throw err;
+      // UNIQUE (user_id, provider): user đã liên kết 1 tài khoản khác cùng provider.
+      throw new ConflictError(
+        `Already linked another ${profile.provider} account`,
+        "PROVIDER_ALREADY_LINKED",
+      );
     }
     return this.getProfile(userId);
   }
@@ -1395,6 +1508,7 @@ export async function makeAdmin(app: App, u: Awaited<ReturnType<typeof registerU
 ```ts
 import type { TokenPayload } from "google-auth-library";
 import { describe, expect, it, vi } from "vitest";
+import { ZodError } from "zod";
 import { GoogleProvider, type GoogleTokenVerifier } from "@/modules/auth/providers/google.provider";
 
 const verifier = (payload: Partial<TokenPayload> | Error): GoogleTokenVerifier => ({
@@ -1435,7 +1549,7 @@ describe("GoogleProvider", () => {
 
   it("body thiếu idToken -> ZodError", async () => {
     const p = new GoogleProvider(["web-id"], verifier({ sub: "1" }));
-    await expect(p.authenticate({})).rejects.toThrow();
+    await expect(p.authenticate({})).rejects.toBeInstanceOf(ZodError);
   });
 });
 ```
@@ -1548,6 +1662,27 @@ describe("gộp với tài khoản email có sẵn", () => {
       .post("/api/auth/refresh")
       .send({ refreshToken: attacker.tokens.refreshToken });
     expect(refresh.status).toBe(401);
+  });
+
+  it("user đã liên kết 1 tài khoản Google khác -> 409 PROVIDER_ALREADY_LINKED, không đổi gì", async () => {
+    // Email chưa xác minh: nếu không rollback thì mật khẩu đã bị xoá.
+    const u = await registerUser(app, { email: "an@gmail.com" });
+    google.profiles.set("tok-other", {
+      providerUserId: "g-other",
+      email: "an.other@gmail.com",
+      emailVerified: true,
+    });
+    const linked = await request(app)
+      .post("/api/me/identities/google")
+      .set("Authorization", u.bearer)
+      .send({ idToken: "tok-other" });
+    expect(linked.status).toBe(200);
+
+    // Tài khoản Google B (sub khác) mang đúng email của user.
+    const res = await googleLogin("tok-an");
+    expect(res.status).toBe(409);
+    expect(res.body.error.code).toBe("PROVIDER_ALREADY_LINKED");
+    expect((await login(u.email, u.password)).status).toBe(200);
   });
 });
 
