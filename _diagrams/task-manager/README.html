@@ -1,6 +1,6 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>BUILD-GUIDE-TASK-MANAGER.md</title>
+<title>README.md</title>
 <style>
   :root{--bg:#f6f7f9;--card:#fff;--fg:#1d2330;--mut:#6b7280;--bd:#e3e6eb}
   @media (prefers-color-scheme: dark){:root{--bg:#14161a;--card:#1d2026;--fg:#e6e8ec;--mut:#9aa1ad;--bd:#2c3038}}
@@ -19,7 +19,7 @@
   .card.err{border-color:#d33} .errmsg{white-space:pre-wrap;color:#b00;padding:16px;font:12px/1.5 monospace}
   .hint{color:var(--mut);font-size:12px}
 </style></head><body>
-<div class="top"><h1>task-managerment/BUILD-GUIDE-TASK-MANAGER.md <span class="hint">— cuộn chuột để zoom, kéo để di chuyển, double-click để zoom vào</span></h1><nav class="toc"><a href="#d1">1. Cách dùng tài liệu này</a><a href="#d2">2. Bản đồ: thứ tự build và vì sao</a><a href="#d3">3. Luồng một request (nhớ để biết mỗi tầng làm gì)</a><a href="#d4">4. Bước 6. Kéo thả (phần khó nhất)</a></nav></div>
+<div class="top"><h1>task-manager/README.md <span class="hint">— cuộn chuột để zoom, kéo để di chuyển, double-click để zoom vào</span></h1><nav class="toc"><a href="#d1">1. Cách dùng tài liệu này</a><a href="#d2">2. Bản đồ: thứ tự build và vì sao</a><a href="#d3">3. Luồng một request (nhớ để biết mỗi tầng làm gì)</a></nav></div>
 <main>
 <section class="card" id="d1">
   <header><h2>1. Cách dùng tài liệu này</h2>
@@ -82,27 +82,9 @@
     S-&gt;&gt;S: requireBoardMember(card.board_id, userId)
     S-&gt;&gt;Q: update(...)
     Q-&gt;&gt;DB: UPDATE ... RETURNING *
+    S-&gt;&gt;Q: labelsOfCard / assigneesOfCard / listItems (toCardDetail)
     S--&gt;&gt;R: DTO (camelCase)
     R--&gt;&gt;C: 200 JSON</pre></div>
-</section>
-
-<section class="card" id="d4">
-  <header><h2>4. Bước 6. Kéo thả (phần khó nhất)</h2>
-    <div class="btns">
-      <button data-act="in">＋</button><button data-act="out">－</button>
-      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
-    </div>
-  </header>
-  <div class="stage"><pre class="mermaid">flowchart TD
-    A["siblings (không gồm card đang kéo), beforeId"] --&gt; B{"beforeId = null?"}
-    B -- "có" --&gt; C["position = last + 1024"]
-    B -- "không" --&gt; D{"beforeId có trong siblings?"}
-    D -- "không" --&gt; X["trả null → service ném 404"]
-    D -- "có" --&gt; E["lower = position của phần tử đứng trước (hoặc 0)"]
-    E --&gt; F{"(before - lower) / 2 &lt; 0.001 ?"}
-    F -- "không" --&gt; G["position = lower + (before - lower) / 2"]
-    F -- "có (khe cạn)" --&gt; H["đánh số lại siblings 1024, 2048, ... rồi tính lại"]
-    H --&gt; G</pre></div>
 </section></main>
 <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/svg-pan-zoom@3.6.1/dist/svg-pan-zoom.min.js"></script>

@@ -1,0 +1,335 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>REQUIREMENTS-TASK-MANAGER.md</title>
+<style>
+  :root{--bg:#f6f7f9;--card:#fff;--fg:#1d2330;--mut:#6b7280;--bd:#e3e6eb}
+  @media (prefers-color-scheme: dark){:root{--bg:#14161a;--card:#1d2026;--fg:#e6e8ec;--mut:#9aa1ad;--bd:#2c3038}}
+  *{box-sizing:border-box} body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 system-ui,sans-serif}
+  .top{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--bd);padding:10px 16px}
+  .top h1{margin:0 0 6px;font-size:16px} .toc{display:flex;flex-wrap:wrap;gap:4px 14px}
+  .toc a{color:var(--mut);text-decoration:none;font-size:13px} .toc a:hover{color:var(--fg)}
+  main{padding:16px;display:grid;gap:16px}
+  .card{background:var(--card);border:1px solid var(--bd);border-radius:10px;overflow:hidden;scroll-margin-top:90px}
+  .card header{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--bd)}
+  .card h2{margin:0;font-size:14px;font-weight:600}
+  .btns{display:flex;gap:4px;flex-shrink:0} button{border:1px solid var(--bd);background:var(--bg);color:var(--fg);border-radius:6px;padding:3px 9px;cursor:pointer}
+  .stage{height:70vh;cursor:grab;background:#fff} .stage:active{cursor:grabbing}
+  .stage pre{margin:0;height:100%} .stage svg{width:100%!important;height:100%!important;max-width:none!important}
+  .card:fullscreen{border-radius:0;display:flex;flex-direction:column} .card:fullscreen .stage{flex:1;height:auto}
+  .card.err{border-color:#d33} .errmsg{white-space:pre-wrap;color:#b00;padding:16px;font:12px/1.5 monospace}
+  .hint{color:var(--mut);font-size:12px}
+</style></head><body>
+<div class="top"><h1>task-manager/REQUIREMENTS-TASK-MANAGER.md <span class="hint">— cuộn chuột để zoom, kéo để di chuyển, double-click để zoom vào</span></h1><nav class="toc"><a href="#d1">1. 1. Tổng quan</a><a href="#d2">2. 3.1 Sơ đồ quan hệ thực thể</a><a href="#d3">3. 5.1 Xác thực</a><a href="#d4">4. 5.2 Mọi request đụng tới board</a><a href="#d5">5. 5.3 Tạo board và thêm thành viên</a><a href="#d6">6. 5.4 Kéo thả: tính position</a><a href="#d7">7. 5.5 Xem cả board (một lần gọi)</a><a href="#d8">8. 5.6 Xoá thành viên</a></nav></div>
+<main>
+<section class="card" id="d1">
+  <header><h2>1. 1. Tổng quan</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">flowchart TD
+    U["User"] --&gt;|"creates / is invited"| B["Board"]
+    B --&gt; L1["List: To Do"]
+    B --&gt; L2["List: Doing"]
+    B --&gt; L3["List: Done"]
+    L1 --&gt; C1["Card A"]
+    L1 --&gt; C2["Card B"]
+    L2 --&gt; C3["Card C"]
+    C3 --&gt; CL["Checklist items"]
+    C3 --&gt; LB["Labels (from board)"]
+    C3 --&gt; AS["Assignees (board members)"]
+    B --&gt; M["Members: owner + members"]</pre></div>
+</section>
+
+<section class="card" id="d2">
+  <header><h2>2. 3.1 Sơ đồ quan hệ thực thể</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">erDiagram
+    USERS ||--o{ BOARD_MEMBERS : joins
+    BOARDS ||--o{ BOARD_MEMBERS : has
+    BOARDS ||--o{ LISTS : contains
+    BOARDS ||--o{ LABELS : defines
+    LISTS ||--o{ CARDS : holds
+    CARDS ||--o{ CARD_LABELS : tagged
+    LABELS ||--o{ CARD_LABELS : applied
+    CARDS ||--o{ CARD_ASSIGNEES : assigned
+    USERS ||--o{ CARD_ASSIGNEES : works_on
+    CARDS ||--o{ CHECKLIST_ITEMS : contains
+
+    USERS {
+        uuid id PK
+        text email UK
+        text password_hash
+        text name
+        timestamptz created_at
+    }
+    BOARDS {
+        uuid id PK
+        text title
+        text description
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    BOARD_MEMBERS {
+        uuid board_id PK, FK
+        uuid user_id PK, FK
+        text role "owner | member"
+        timestamptz joined_at
+    }
+    LISTS {
+        uuid id PK
+        uuid board_id FK
+        text title
+        double position
+        timestamptz created_at
+    }
+    CARDS {
+        uuid id PK
+        uuid board_id FK
+        uuid list_id FK
+        text title
+        text description
+        double position
+        date due_date "nullable"
+        boolean due_complete
+        timestamptz created_at
+        timestamptz updated_at
+    }
+    LABELS {
+        uuid id PK
+        uuid board_id FK
+        text name
+        text color "hex, e.g. #3B82F6"
+    }
+    CARD_LABELS {
+        uuid card_id PK, FK
+        uuid label_id PK, FK
+    }
+    CARD_ASSIGNEES {
+        uuid card_id PK, FK
+        uuid user_id PK, FK
+    }
+    CHECKLIST_ITEMS {
+        uuid id PK
+        uuid card_id FK
+        text title
+        boolean is_done
+        timestamptz created_at
+    }</pre></div>
+</section>
+
+<section class="card" id="d3">
+  <header><h2>3. 5.1 Xác thực</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">sequenceDiagram
+    autonumber
+    actor C as Client
+    participant API as API
+    participant DB as PostgreSQL
+
+    C-&gt;&gt;API: POST /api/auth/register {email, password, name}
+    API-&gt;&gt;API: Validate body (Zod)
+    API-&gt;&gt;DB: INSERT user (scrypt hash)
+    alt email already exists
+        DB--&gt;&gt;API: unique violation
+        API--&gt;&gt;C: 409 CONFLICT
+    else created
+        API--&gt;&gt;C: 201 {user, token}
+    end
+
+    C-&gt;&gt;API: POST /api/auth/login {email, password}
+    API-&gt;&gt;DB: SELECT user by email
+    API-&gt;&gt;API: verify password (dummy hash if no user)
+    alt invalid
+        API--&gt;&gt;C: 401 UNAUTHORIZED
+    else valid
+        API--&gt;&gt;C: 200 {user, token}
+    end
+
+    C-&gt;&gt;API: GET /api/boards (Authorization: Bearer token)
+    API-&gt;&gt;API: verify JWT (HS256, not expired)
+    alt missing / invalid / expired
+        API--&gt;&gt;C: 401 UNAUTHORIZED
+    else ok
+        API--&gt;&gt;C: 200 boards of this user
+    end</pre></div>
+</section>
+
+<section class="card" id="d4">
+  <header><h2>4. 5.2 Mọi request đụng tới board</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">flowchart TD
+    A[Request] --&gt; B{Bearer token valid?}
+    B -- no --&gt; E1[401 UNAUTHORIZED]
+    B -- yes --&gt; C{Body / query / params valid?}
+    C -- no --&gt; E2[422 VALIDATION_ERROR]
+    C -- yes --&gt; R["Find the board of the target resource (list, card, label... to board_id)"]
+    R --&gt; D{"Resource exists AND user is a member of its board?"}
+    D -- no --&gt; E3[404 NOT_FOUND]
+    D -- yes --&gt; F{"Action needs owner? and user is only member?"}
+    F -- yes --&gt; E4[403 FORBIDDEN]
+    F -- no --&gt; G{"Business rule OK? limits, duplicates, same-board"}
+    G -- no --&gt; E5[409 CONFLICT / LIMIT_EXCEEDED / 422]
+    G -- yes --&gt; H[Do the work in repository]
+    H --&gt; I[2xx response]</pre></div>
+</section>
+
+<section class="card" id="d5">
+  <header><h2>5. 5.3 Tạo board và thêm thành viên</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">sequenceDiagram
+    autonumber
+    actor O as Owner
+    participant S as Service
+    participant DB as PostgreSQL
+
+    O-&gt;&gt;S: POST /api/boards {title}
+    S-&gt;&gt;DB: BEGIN
+    S-&gt;&gt;DB: INSERT board
+    S-&gt;&gt;DB: INSERT board_members (owner)
+    S-&gt;&gt;DB: INSERT 3 default lists (positions 1024, 2048, 3072)
+    S-&gt;&gt;DB: COMMIT
+    S--&gt;&gt;O: 201 board
+
+    O-&gt;&gt;S: POST /api/boards/:id/members {email}
+    S-&gt;&gt;DB: requireBoardMember + role = owner?
+    alt not owner
+        S--&gt;&gt;O: 403 FORBIDDEN
+    else owner
+        S-&gt;&gt;DB: SELECT user by email
+        alt no such user
+            S--&gt;&gt;O: 404 NOT_FOUND
+        else found
+            S-&gt;&gt;DB: INSERT board_members (member)
+            alt already member
+                S--&gt;&gt;O: 409 CONFLICT
+            else added
+                S--&gt;&gt;O: 201 member
+            end
+        end
+    end</pre></div>
+</section>
+
+<section class="card" id="d6">
+  <header><h2>6. 5.4 Kéo thả: tính position</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">flowchart TD
+    S["POST /cards/:id/move {listId, beforeCardId?}"] --&gt; V{"Target list in the same board? beforeCardId in that list?"}
+    V -- no --&gt; X["404 NOT_FOUND"]
+    V -- yes --&gt; Q{"beforeCardId given?"}
+    Q -- "no (drop at end)" --&gt; E["position = last.position + 1024 (or 1024 if list empty)"]
+    Q -- yes --&gt; P["prev = card right before target in list (ignoring the moving card)"]
+    P --&gt; F{"prev exists?"}
+    F -- "no (drop at top)" --&gt; T["position = target.position / 2"]
+    F -- yes --&gt; M["position = (prev.position + target.position) / 2"]
+    E --&gt; G{"gap too small? (less than 0.001)"}
+    T --&gt; G
+    M --&gt; G
+    G -- yes --&gt; Z["renumber the whole list 1024, 2048, 3072... then recompute"]
+    G -- no --&gt; U["UPDATE card SET list_id, position"]
+    Z --&gt; U
+    U --&gt; OK["200 card"]</pre></div>
+</section>
+
+<section class="card" id="d7">
+  <header><h2>7. 5.5 Xem cả board (một lần gọi)</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">flowchart LR
+    G["GET /boards/:id"] --&gt; M{"member?"}
+    M -- no --&gt; N["404"]
+    M -- yes --&gt; Q1["query 1: board + members"]
+    Q1 --&gt; Q2["query 2: lists ORDER BY position"]
+    Q2 --&gt; Q3["query 3: cards of the board ORDER BY position"]
+    Q3 --&gt; Q4["query 4: labels of board, card_labels, card_assignees, checklist counts"]
+    Q4 --&gt; R["assemble: lists[] each with cards[]"]</pre></div>
+</section>
+
+<section class="card" id="d8">
+  <header><h2>8. 5.6 Xoá thành viên</h2>
+    <div class="btns">
+      <button data-act="in">＋</button><button data-act="out">－</button>
+      <button data-act="reset">Fit</button><button data-act="full">⛶</button>
+    </div>
+  </header>
+  <div class="stage"><pre class="mermaid">sequenceDiagram
+    autonumber
+    actor A as Caller
+    participant S as Service
+    participant DB as PostgreSQL
+
+    A-&gt;&gt;S: DELETE /api/boards/:id/members/:userId
+    S-&gt;&gt;DB: requireBoardMember (404 if caller not a member)
+    alt target is the owner
+        S--&gt;&gt;A: 403 FORBIDDEN
+    else caller removes someone else and is not owner
+        S--&gt;&gt;A: 403 FORBIDDEN
+    else allowed (owner removes member, or member removes self)
+        S-&gt;&gt;DB: BEGIN
+        S-&gt;&gt;DB: DELETE card_assignees of that user on cards of this board
+        S-&gt;&gt;DB: DELETE board_members row
+        S-&gt;&gt;DB: COMMIT
+        S--&gt;&gt;A: 204
+    end</pre></div>
+</section></main>
+<script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/svg-pan-zoom@3.6.1/dist/svg-pan-zoom.min.js"></script>
+<script>
+  mermaid.initialize({ startOnLoad: false, theme: 'default', securityLevel: 'loose', maxTextSize: 200000 });
+  // Render từng chart riêng: 1 chart lỗi không làm hỏng zoom của các chart khác.
+  (async () => {
+    const cards = [...document.querySelectorAll('.card')];
+    for (const [i, card] of cards.entries()) {
+      const pre = card.querySelector('.mermaid');
+      const code = pre.textContent;
+      try {
+        const { svg: out } = await mermaid.render('m' + i, code);
+        pre.innerHTML = out;
+      } catch (err) {
+        document.getElementById('dm' + i)?.remove();
+        card.classList.add('err');
+        pre.innerHTML = '<div class="errmsg"><b>Lỗi cú pháp mermaid</b>\n' +
+          String(err?.message || err).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' })[c]) + '</div>';
+        continue;
+      }
+      const svg = pre.querySelector('svg');
+      if (!svg) continue;
+      svg.removeAttribute('style'); svg.removeAttribute('height');
+      const pz = svgPanZoom(svg, { zoomEnabled: true, controlIconsEnabled: false, fit: true, center: true,
+        minZoom: 0.1, maxZoom: 40, zoomScaleSensitivity: 0.3 });
+      const refit = () => { pz.resize(); pz.fit(); const rz = pz.getSizes().realZoom; if (rz > 1.2) pz.zoom(pz.getZoom() * 1.2 / rz); pz.center(); };
+      refit();
+      card.querySelector('.btns').addEventListener('click', (e) => {
+        const a = e.target.dataset.act;
+        if (a === 'in') pz.zoomIn(); else if (a === 'out') pz.zoomOut(); else if (a === 'reset') refit();
+        else if (a === 'full') document.fullscreenElement ? document.exitFullscreen() : card.requestFullscreen();
+      });
+      card.addEventListener('fullscreenchange', () => setTimeout(refit, 50));
+      window.addEventListener('resize', refit);
+    }
+  })();
+</script></body></html>
