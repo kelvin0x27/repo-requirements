@@ -4,16 +4,16 @@
 
 Phase này dựng **toàn bộ phần lõi** của hệ thống auth: user, phiên đăng nhập, access token + refresh token, profile, thiết bị, email, phân quyền. Các phase sau chỉ thêm cách đăng nhập mới và dùng lại phần lõi này.
 
-| Bước | Nội dung | Hướng dẫn | Đáp án |
-| --- | --- | --- | --- |
-| 0 | **Setup project** (config, thư viện, DB, Mailpit) | [Phần 0](#buoc-0) | |
-| 1 | Khung server + DB | [P1](#p1-b1) | [P2](#p2-b1) |
-| 2 | Đăng ký, đăng nhập, phiên, `GET /me` | [P1](#p1-b2) | [P2](#p2-b2) |
-| 3 | Refresh xoay vòng, logout, quản lý thiết bị | [P1](#p1-b3) | [P2](#p2-b3) |
-| 4 | Sửa profile, đổi mật khẩu, xoá tài khoản | [P1](#p1-b4) | [P2](#p2-b4) |
-| 5 | Xác minh email + quên mật khẩu (SMTP) | [P1](#p1-b5) | [P2](#p2-b5) |
-| 6 | Phân quyền + rate limit | [P1](#p1-b6) | [P2](#p2-b6) |
-| | Lỗi hay gặp | [Xem](#loi-hay-gap) | |
+| Bước | Nội dung                                          | Hướng dẫn           | Đáp án       |
+| ---- | ------------------------------------------------- | ------------------- | ------------ |
+| 0    | **Setup project** (config, thư viện, DB, Mailpit) | [Phần 0](#buoc-0)   |              |
+| 1    | Khung server + DB                                 | [P1](#p1-b1)        | [P2](#p2-b1) |
+| 2    | Đăng ký, đăng nhập, phiên, `GET /me`              | [P1](#p1-b2)        | [P2](#p2-b2) |
+| 3    | Refresh xoay vòng, logout, quản lý thiết bị       | [P1](#p1-b3)        | [P2](#p2-b3) |
+| 4    | Sửa profile, đổi mật khẩu, xoá tài khoản          | [P1](#p1-b4)        | [P2](#p2-b4) |
+| 5    | Xác minh email + quên mật khẩu (SMTP)             | [P1](#p1-b5)        | [P2](#p2-b5) |
+| 6    | Phân quyền + rate limit                           | [P1](#p1-b6)        | [P2](#p2-b6) |
+|      | Lỗi hay gặp                                       | [Xem](#loi-hay-gap) |              |
 
 ---
 
@@ -33,19 +33,19 @@ mkdir -p auth-server/{src,tests,migrations} && cd auth-server && git init
 
 ### 0.2. File config ở gốc project
 
-| File | Để làm gì |
-| --- | --- |
-| `package.json` | Các lệnh `dev`, `build`, `test`, `check`... |
-| `pnpm-workspace.yaml` | Cho phép `esbuild` chạy script cài đặt |
-| `tsconfig.json`, `tsconfig.build.json` | TS strict + alias `@/` → `src/` |
-| `biome.json` | Format + lint |
-| `vitest.config.mts` | Alias `@/`, env cho test, **tắt chạy song song giữa các file** |
-| `docker-compose.yml` | Postgres cổng **5435** + **Mailpit** (hộp thư giả cho dev) |
-| `.gitignore` | Bỏ `node_modules`, `dist`, `.env` |
-
-`pnpm-workspace.yaml`, `tsconfig.json`, `tsconfig.build.json`, `biome.json` **giống hệt guide giá vàng** (bước 0.2), copy sang là được.
+| File                                   | Để làm gì                                                      |
+| -------------------------------------- | -------------------------------------------------------------- |
+| `package.json`                         | Các lệnh `dev`, `build`, `test`, `check`...                    |
+| `pnpm-workspace.yaml`                  | Cho phép `esbuild` chạy script cài đặt                         |
+| `tsconfig.json`, `tsconfig.build.json` | TS strict + alias `@/` → `src/`                                |
+| `biome.json`                           | Format + lint                                                  |
+| `vitest.config.mts`                    | Alias `@/`, env cho test, **tắt chạy song song giữa các file** |
+| `docker-compose.yml`                   | Postgres cổng **5435** + **Mailpit** (hộp thư giả cho dev)     |
+| `.gitignore`                           | Bỏ `node_modules`, `dist`, `.env`                              |
 
 **`package.json`** (chưa có dependencies, 0.3 sẽ thêm)
+
+`packageManager` ghi version pnpm của bạn (`pnpm -v`). **Phải có trước khi chạy `pnpm add`**: pnpm 12 ghi field này vào `pnpm-lock.yaml`, thêm sau thì CI báo lockfile lệch.
 
 ```json
 {
@@ -69,6 +69,77 @@ mkdir -p auth-server/{src,tests,migrations} && cd auth-server && git init
 }
 ```
 
+**`pnpm-workspace.yaml`**
+
+```yaml
+allowBuilds:
+  "@scarf/scarf": false
+  esbuild: true
+```
+
+**`tsconfig.json`** (dùng cho `typecheck`, editor, test. Không xuất file)
+
+```json
+{
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "NodeNext",
+    "moduleResolution": "NodeNext",
+    "lib": ["es2022"],
+    "types": ["node"],
+    "paths": { "@/*": ["./src/*"] },
+    "noEmit": true,
+    "isolatedModules": true,
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": ["src", "tests", "vitest.config.mts"]
+}
+```
+
+**`tsconfig.build.json`** (dùng cho `pnpm build`: chỉ build `src/` ra `dist/`, sau đó `tsc-alias` đổi `@/` thành đường dẫn tương đối)
+
+```json
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "outDir": "dist",
+    "rootDir": "src",
+    "sourceMap": true
+  },
+  "include": ["src"]
+}
+```
+
+> `src/types/express.d.ts` (bước 2) nằm trong `src` nên cả 2 tsconfig đều thấy, không cần khai báo thêm.
+
+**`biome.json`**
+
+```json
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.4/schema.json",
+  "vcs": { "enabled": false },
+  "files": { "includes": ["src/**", "tests/**", "*.json", "*.ts", "*.mts"] },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 100
+  },
+  "linter": { "enabled": true, "rules": { "preset": "recommended" } },
+  "javascript": {
+    "formatter": { "quoteStyle": "double", "semicolons": "always" }
+  },
+  "assist": { "actions": { "source": { "organizeImports": "on" } } }
+}
+```
+
 **`vitest.config.mts`**
 
 ```ts
@@ -77,7 +148,11 @@ import { fileURLToPath } from "node:url";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
-  resolve: { alias: { "@": path.resolve(path.dirname(fileURLToPath(import.meta.url)), "src") } },
+  resolve: {
+    alias: {
+      "@": path.resolve(path.dirname(fileURLToPath(import.meta.url)), "src"),
+    },
+  },
   test: {
     environment: "node",
     include: ["tests/**/*.test.ts"],
@@ -150,13 +225,13 @@ pnpm add express@^5 helmet cors pino zod pg jsonwebtoken express-rate-limit node
 && pnpm exec tsx -v && pnpm exec vitest -v && pnpm exec tsc -v
 ```
 
-| Thư viện | Dùng cho | Từ bước |
-| --- | --- | --- |
-| `express`, `helmet`, `cors`, `zod`, `pino`, `pg` | Giống guide giá vàng | 1 |
-| `jsonwebtoken` | Ký / kiểm tra access token (JWT) | 2 |
-| `nodemailer` | Gửi email qua SMTP | 5 |
-| `express-rate-limit` | Giới hạn số request / IP | 6 |
-| `google-auth-library` | Kiểm tra ID token của Google | 7 |
+| Thư viện                                         | Dùng cho                         | Từ bước |
+| ------------------------------------------------ | -------------------------------- | ------- |
+| `express`, `helmet`, `cors`, `zod`, `pino`, `pg` | Giống guide giá vàng             | 1       |
+| `jsonwebtoken`                                   | Ký / kiểm tra access token (JWT) | 2       |
+| `nodemailer`                                     | Gửi email qua SMTP               | 5       |
+| `express-rate-limit`                             | Giới hạn số request / IP         | 6       |
+| `google-auth-library`                            | Kiểm tra ID token của Google     | 7       |
 
 Băm mật khẩu dùng `scrypt` có sẵn trong `node:crypto`, **không cần** `bcrypt` hay `argon2`. Hai thư viện đó cần build native, dễ lỗi trên Docker Alpine.
 
@@ -185,37 +260,269 @@ Phần này **không có code đáp án**, chỉ mô tả. Mỗi hàm ghi **Nh�
 
 **Mục tiêu:** `GET /health` → `200 { status: "ok", uptime }`. Route không tồn tại → `404 { error: { code: "NOT_FOUND" } }`. Body JSON hỏng → `400 INVALID_JSON`. Server khởi động thì tự chạy migration.
 
-Bước này **gần như copy từ guide giá vàng**: bước 1 (khung server) + bước 7 (`pool.ts`, `migrate.ts`). Chỉ khác 5 điểm:
+**Cấu trúc thư mục sau bước này:**
 
-| File | Khác gì so với giá vàng |
-| --- | --- |
-| `src/config/env.ts` | Có `DATABASE_URL` ngay từ đầu |
-| `src/config/logger.ts` | Thêm `redact` để **không bao giờ log mật khẩu / token**: `req.headers.authorization`, `*.password`, `*.refreshToken`, `*.token`, `*.code` |
-| `src/app.ts` | Thêm `express.json({ limit: "10kb" })`: auth nhận body JSON. Body nhỏ thôi, chặn ai gửi body vài MB để làm nghẽn server |
-| `src/middleware/error-handler.ts` | Thêm 1 nhánh: `err.type === "entity.parse.failed"` (lỗi `express.json()` ném khi body không phải JSON) → `400 INVALID_JSON`. Không có nhánh này thì JSON hỏng thành lỗi 500 |
-| `src/db/pool.ts` | Thêm kiểu `Db` và hàm `withTransaction` (mô tả bên dưới) |
+```
+auth-server/
+├── .env.example, .env
+├── migrations/                  (còn trống, bước 2 mới có file .sql)
+├── src/
+│   ├── config/
+│   │   ├── env.ts               đọc + kiểm tra biến môi trường
+│   │   └── logger.ts            pino logger
+│   ├── db/
+│   │   ├── pool.ts              kết nối Postgres + withTransaction
+│   │   └── migrate.ts           chạy các file .sql trong migrations/
+│   ├── middleware/
+│   │   └── error-handler.ts     404 + gom mọi lỗi về 1 dạng JSON
+│   ├── modules/health/
+│   │   └── health.routes.ts     GET /health
+│   ├── errors.ts                AppError, NotFoundError
+│   ├── app.ts                   tạo Express app (chưa listen)
+│   └── server.ts                điểm chạy: migrate → listen → tắt êm
+└── tests/
+    └── app.test.ts
+```
 
-### 1.1. `src/db/pool.ts`: thêm `Db`, `withTransaction(fn)`
+**Luồng chạy của 1 request:**
+
+```
+request → helmet → cors → express.json ──(JSON hỏng)──────────────────────────→ errorHandler → 400 INVALID_JSON
+                                │
+                                └→ healthRouter ──(khớp)──→ 200 JSON
+                                        └─(không khớp)→ notFoundHandler → NotFoundError → errorHandler → 404 JSON
+```
+
+**Luồng khởi động (`pnpm dev` → `src/server.ts`):** đọc env (sai thì thoát ngay) → `migrate()` → `listen(PORT)` → chờ `SIGTERM`/`SIGINT` để tắt êm.
+
+Viết theo đúng thứ tự dưới đây: **file bị import viết trước**, nên viết tới đâu chạy `pnpm typecheck` tới đó được. Mỗi mục có link **→ Code mẫu** nhảy thẳng tới file đó ở Phần 2; bên Phần 2 có link **↑ Hướng dẫn** để quay lại.
+
+> Nếu đã làm guide giá vàng: bước này gần như bước 1 + bước 7 bên đó. Chỉ khác `DATABASE_URL` có ngay từ đầu, logger có `redact`, app có `express.json`, error handler có nhánh `INVALID_JSON`, và `pool.ts` có thêm `Db` + `withTransaction`.
+
+<a id="p1-b1-env-example"></a>
+
+### 1.1. `.env.example` → copy ra `.env`
+
+[→ Code mẫu](#p2-b1-env-example)
+
+- **Là gì:** mẫu biến môi trường, được commit lên git. `.env` là bản thật trên máy bạn, **không commit** (đã có trong `.gitignore`).
+- **Bước này cần 5 biến:**
+
+| Biến           | Giá trị dev                              | Ý nghĩa                                                                      |
+| -------------- | ---------------------------------------- | ---------------------------------------------------------------------------- |
+| `NODE_ENV`     | `development`                            | Bật log có màu (`pino-pretty`)                                               |
+| `PORT`         | `3000`                                   | Cổng server nghe                                                             |
+| `LOG_LEVEL`    | `debug`                                  | Mức log thấp nhất được in                                                    |
+| `CORS_ORIGIN`  | `*`                                      | Domain được gọi API từ trình duyệt. Nhiều domain thì cách nhau bằng dấu phẩy |
+| `DATABASE_URL` | `postgres://app:app@localhost:5435/auth` | Khớp user/mật khẩu/cổng trong `docker-compose.yml` (0.2)                     |
+
+- **Làm thế nào:** tạo `.env.example`, rồi `cp .env.example .env`.
+- **Vì sao `pnpm dev` đọc được `.env`:** script `dev` có cờ `--env-file-if-exists=.env` (Node tự nạp, không cần thư viện `dotenv`). Test **không** đọc `.env`, env của test nằm trong `vitest.config.mts`.
+
+<a id="p1-b1-env"></a>
+
+### 1.2. `src/config/env.ts`: export `env`
+
+[→ Code mẫu](#p2-b1-env)
+
+- **Nhận:** `process.env` (mọi giá trị đều là chuỗi hoặc `undefined`).
+- **Trả về:** object `env` đã đúng kiểu, ví dụ `{ NODE_ENV: "development", PORT: 3000, LOG_LEVEL: "debug", CORS_ORIGIN: "*", DATABASE_URL: "postgres://..." }`. `PORT` là **số**, không phải chuỗi.
+- **Lỗi:** env sai hoặc thiếu (ví dụ `PORT=abc`, không có `DATABASE_URL`) → in lỗi dễ đọc rồi `process.exit(1)`.
+- **Làm thế nào:**
+  1. Khai báo `schema = z.object({...})`:
+     - `NODE_ENV`: `z.enum(["development", "test", "production"])`, mặc định `development`.
+     - `PORT`: `z.coerce.number().int().positive()` (env luôn là chuỗi, `coerce` đổi sang số), mặc định `3000`.
+     - `LOG_LEVEL`: `z.enum` gồm `fatal`, `error`, `warn`, `info`, `debug`, `trace`, `silent`; mặc định `info`.
+     - `CORS_ORIGIN`: `z.string()`, mặc định `"*"`.
+     - `DATABASE_URL`: `z.string().min(1)`, **không có mặc định** (thiếu là phải báo lỗi).
+  2. `const parsed = schema.safeParse(process.env)`.
+  3. `!parsed.success` → `console.error("Invalid environment variables:", z.prettifyError(parsed.error))` rồi `process.exit(1)`. Dùng `console` chứ không dùng `logger`, vì logger lại cần `env`.
+  4. `export const env = parsed.data`.
+- **Vì sao:** config sai thì chết ngay lúc khởi động (fail fast), không đợi tới lúc có request mới lỗi. Mọi file khác import `env` là có sẵn kiểu, không ai đọc thẳng `process.env` nữa.
+
+<a id="p1-b1-logger"></a>
+
+### 1.3. `src/config/logger.ts`: export `logger`
+
+[→ Code mẫu](#p2-b1-logger)
+
+- **Nhận:** `env.LOG_LEVEL`, `env.NODE_ENV`.
+- **Trả về:** 1 instance `pino` dùng chung cho cả app.
+- **Làm thế nào:** `pino({ level, redact, ...transport })`:
+  - `level: env.LOG_LEVEL`.
+  - `redact: ["req.headers.authorization", "*.password", "*.refreshToken", "*.token", "*.code"]`: pino thay các field này bằng `[Redacted]` trước khi in.
+  - Chỉ khi `NODE_ENV === "development"` mới thêm `transport: { target: "pino-pretty", options: { colorize: true } }`. Production log JSON thuần (máy đọc dễ, nhanh hơn).
+- **Vì sao cần `redact`:** auth nhận mật khẩu, token, mã OTP. Lỡ `logger.info({ body })` một lần là mật khẩu nằm trong file log. `redact` chặn từ gốc.
+- Test đặt `LOG_LEVEL=silent` (đã có trong `vitest.config.mts`) nên không in gì.
+
+<a id="p1-b1-errors"></a>
+
+### 1.4. `src/errors.ts`: `AppError`, `NotFoundError`
+
+[→ Code mẫu](#p2-b1-errors)
+
+**`class AppError extends Error`**
+
+- **Nhận (constructor):** `statusCode: number`, `message: string`, `code = "APP_ERROR"`, `details?: unknown`.
+- **Là gì:** lỗi "biết trước", mang sẵn HTTP status. Code nghiệp vụ chỉ cần `throw new AppError(409, "...", "EMAIL_TAKEN")`, error handler tự đọc `statusCode`, `code`, `details` để trả về.
+- **Làm thế nào:**
+  - Dùng parameter properties: `public readonly statusCode`, `public readonly code`, `public readonly details` ngay trong constructor.
+  - Gọi `super(message)`.
+  - `this.name = new.target.name` để log hiện đúng tên lớp con (`NotFoundError` chứ không phải `Error`).
+
+**`class NotFoundError extends AppError`**
+
+- **Nhận:** `message = "Not found"`, `code = "NOT_FOUND"`.
+- **Làm thế nào:** `super(404, message, code)`.
+
+> Bước 2 sẽ thêm các lớp lỗi khác (`UnauthorizedError`, `ConflictError`...) vào file này theo cùng kiểu.
+
+<a id="p1-b1-error-handler"></a>
+
+### 1.5. `src/middleware/error-handler.ts`: `notFoundHandler`, `errorHandler`
+
+[→ Code mẫu](#p2-b1-error-handler)
+
+**`notFoundHandler: RequestHandler`**
+
+- Gắn **sau mọi route**. Request rơi xuống tới đây nghĩa là không route nào khớp.
+- **Làm thế nào:** ``next(new NotFoundError(`Route ${req.method} ${req.path} not found`))``. Không tự trả response, để `errorHandler` lo cho đồng nhất.
+
+**`errorHandler: ErrorRequestHandler`**
+
+- **Nhận:** đủ **4 tham số** `(err, req, res, next)`. Express nhận ra error middleware nhờ số tham số, thiếu 1 cái là handler không bao giờ được gọi. Tham số không dùng thì đặt tên `_req`, `_next` cho Biome khỏi cảnh báo.
+- **Trả về:** JSON luôn theo một dạng `{ error: { code, message, details? } }`.
+- **Làm thế nào:** kiểm tra theo thứ tự, gặp loại nào thì trả rồi `return`:
+
+| Loại lỗi             | Nhận biết                             | Status           | `code`             | `details`                                                                        |
+| -------------------- | ------------------------------------- | ---------------- | ------------------ | -------------------------------------------------------------------------------- |
+| Zod (body/query sai) | `err instanceof ZodError`             | 422              | `VALIDATION_ERROR` | `err.issues` đổi thành `[{ path: "email", message: "..." }]` (path nối bằng `.`) |
+| Lỗi nghiệp vụ        | `err instanceof AppError`             | `err.statusCode` | `err.code`         | `err.details`                                                                    |
+| Body JSON hỏng       | `err?.type === "entity.parse.failed"` | 400              | `INVALID_JSON`     | không                                                                            |
+| Còn lại (bug)        | —                                     | 500              | `INTERNAL_ERROR`   | không; `logger.error({ err }, ...)` để mình xem                                  |
+
+- **Vì sao cần nhánh `INVALID_JSON`:** `express.json()` gặp body hỏng thì ném lỗi riêng (có `type: "entity.parse.failed"`), không phải `AppError`. Thiếu nhánh này thì client gửi sai lại nhận 500, như thể server có bug.
+- **Vì sao lỗi 500 không trả message gốc:** message của bug có thể lộ thông tin bên trong (đường dẫn file, câu SQL...).
+
+<a id="p1-b1-health"></a>
+
+### 1.6. `src/modules/health/health.routes.ts`: `healthRouter`
+
+[→ Code mẫu](#p2-b1-health)
+
+- **Là gì:** API kiểm tra "server còn sống không". Docker healthcheck, load balancer, uptime monitor gọi route này định kỳ.
+- **Làm thế nào:** `export const healthRouter = Router()`, thêm `healthRouter.get("/health", (_req, res) => res.json({ status: "ok", uptime: process.uptime() }))`.
+- `process.uptime()` là số giây process đã chạy (số thực, ví dụ `12.34`).
+- Route này **không** cần đăng nhập và **không** đụng DB (DB chậm thì health vẫn trả nhanh).
+
+<a id="p1-b1-pool"></a>
+
+### 1.7. `src/db/pool.ts`: `pool`, `Db`, `withTransaction(fn)`
+
+[→ Code mẫu](#p2-b1-pool)
+
+**`pool`**
+
+- **Là gì:** `new pg.Pool(...)`, giữ sẵn tối đa vài connection tới Postgres, ai cần thì mượn, xong trả lại. Cả app dùng chung **1** pool.
+- **Làm thế nào:** truyền `connectionString: env.DATABASE_URL`, `max: 10`, `connectionTimeoutMillis: 5_000` (chờ lấy connection tối đa 5 giây), `statement_timeout: 10_000` (1 câu SQL chạy quá 10 giây thì Postgres huỷ).
+- Gắn `pool.on("error", ...)` gọi `logger.error`. Không có listener này thì connection rảnh bị lỗi (ví dụ DB restart) sẽ làm **crash cả process**.
 
 **`type Db`**
 
 - **Là gì:** "thứ có `.query()`". Cả `pool` lẫn một client đang mở transaction đều thoả kiểu này.
 - **Dùng thế nào:** mọi hàm trong repo nhận thêm tham số cuối `db: Db = pool`. Gọi bình thường thì chạy trên pool. Muốn nhiều câu chạy chung 1 transaction thì truyền client của transaction vào.
-- **Làm thế nào:** dùng `Pick` lấy riêng method `query` của `pg.Pool`.
+- **Làm thế nào:** `Pick<pg.Pool, "query">`.
 
 **`withTransaction(fn)`**
 
-- **Nhận:** hàm async `fn`, được truyền vào client đang mở transaction (`tx`, kiểu `PoolClient`).
-- **Trả về:** đúng giá trị `fn` trả về.
+- **Nhận:** hàm async `fn`, được truyền vào client đang mở transaction (`tx`, kiểu `pg.PoolClient`).
+- **Trả về:** đúng giá trị `fn` trả về (generic `<T>`).
 - **Lỗi:** `fn` ném lỗi thì `ROLLBACK`, rồi ném lại đúng lỗi đó.
 - **Làm thế nào:**
-  1. `pool.connect()` để lấy 1 client riêng. **Bắt buộc**, vì `pool.query` mỗi lần có thể chạy trên một connection khác nhau.
+  1. `pool.connect()` để lấy 1 client riêng. **Bắt buộc**, vì `pool.query` mỗi lần có thể chạy trên một connection khác nhau, `BEGIN` ở connection này thì `COMMIT` ở connection kia vô nghĩa.
   2. `BEGIN` → `await fn(client)` → `COMMIT`.
   3. `catch`: `ROLLBACK` rồi `throw err`.
   4. `finally`: `client.release()`. Quên release thì pool cạn connection và server treo.
 - **Vì sao cần:** nhiều thao tác phải "cùng thành công hoặc cùng thất bại". Ví dụ đổi mật khẩu + đăng xuất các thiết bị khác.
 
-**Test (`tests/app.test.ts`):** `/health` → 200; `/khong-co` → 404 `NOT_FOUND`; `POST /health` với body `{oops` và header `Content-Type: application/json` → 400 `INVALID_JSON`.
+<a id="p1-b1-migrate"></a>
+
+### 1.8. `src/db/migrate.ts`: `migrate()`
+
+[→ Code mẫu](#p2-b1-migrate)
+
+- **Là gì:** tự viết bộ chạy migration tối giản thay vì dùng thư viện. Mỗi file `migrations/*.sql` chạy **đúng 1 lần**, theo thứ tự tên (`001_...`, `002_...`).
+- **Nhận:** không. Đọc thư mục `path.resolve(process.cwd(), "migrations")`.
+- **Trả về:** `Promise<void>`. Lỗi SQL thì ném ra (server không khởi động).
+- **Làm thế nào:**
+  1. `const client = await pool.connect()` (cần 1 connection cố định cho lock và transaction).
+  2. `SELECT pg_advisory_lock(727275)`: khoá toàn DB theo 1 con số tự chọn. 2 instance khởi động cùng lúc thì instance sau đợi, không chạy trùng migration.
+  3. `CREATE TABLE IF NOT EXISTS schema_migrations (name TEXT PRIMARY KEY, applied_at TIMESTAMPTZ NOT NULL DEFAULT now())`: bảng ghi file nào đã chạy.
+  4. Lấy danh sách tên đã chạy vào 1 `Set`.
+  5. `readdir` thư mục, lọc `.endsWith(".sql")`, `.sort()`.
+  6. Với mỗi file chưa có trong `Set`: `BEGIN` → chạy nội dung file → `INSERT INTO schema_migrations(name)` → `COMMIT`; lỗi thì `ROLLBACK` và `throw`. `logger.info({ file }, "Migration applied")`.
+  7. `finally`: `pg_advisory_unlock(727275)` (bọc `.catch(() => {})`), rồi `client.release()`.
+- **Bước này thư mục `migrations/` còn trống** → `migrate()` chỉ tạo bảng `schema_migrations` rồi thôi. Thư mục phải tồn tại (đã tạo ở 0.1), không thì `readdir` báo `ENOENT`.
+
+<a id="p1-b1-app"></a>
+
+### 1.9. `src/app.ts`: `createApp()`
+
+[→ Code mẫu](#p2-b1-app)
+
+- **Nhận:** chưa nhận gì (bước 2 sẽ nhận service).
+- **Trả về:** Express app, **chưa listen**.
+- **Làm thế nào:** `const app = express()`, rồi gắn theo đúng thứ tự (Express chạy từ trên xuống):
+  1. `app.disable("x-powered-by")`: bỏ header lộ ra là Express.
+  2. `app.use(helmet())`: thêm các header bảo mật mặc định.
+  3. `app.use(cors({ origin }))`: `CORS_ORIGIN === "*"` thì `origin: true`, ngược lại `CORS_ORIGIN.split(",")`.
+  4. `app.use(express.json({ limit: "10kb" }))`: parse body JSON. Giới hạn 10kb để chặn ai gửi body vài MB làm nghẽn server.
+  5. `app.use(healthRouter)` (và các router sau này).
+  6. `app.use(notFoundHandler)`.
+  7. `app.use(errorHandler)`: **luôn cuối cùng**.
+- **Vì sao tách khỏi `server.ts`:** test gọi `createApp()` bằng `supertest`, không cần mở cổng thật, không cần DB.
+
+<a id="p1-b1-server"></a>
+
+### 1.10. `src/server.ts`: điểm chạy chương trình
+
+[→ Code mẫu](#p2-b1-server)
+
+- Không export gì. Đây là file `pnpm dev` chạy và `pnpm start` chạy (bản build `dist/server.js`).
+- **Làm thế nào:** viết `async function main()`:
+  1. `await migrate()`: DB phải đúng schema trước khi nhận request.
+  2. `const server = createApp().listen(env.PORT, () => logger.info(...))`.
+  3. Viết `shutdown(signal)`:
+     - `logger.info({ signal }, "Shutting down")`.
+     - `server.close(cb)`: ngừng nhận request mới, chờ request đang chạy xong. Trong `cb`: `await pool.end()` (đóng hết connection DB) rồi `process.exit(0)`.
+     - `setTimeout(() => process.exit(1), 10_000).unref()`: đóng mãi không xong thì ép thoát. `.unref()` để timer này không giữ process sống.
+  4. `process.on("SIGTERM", ...)` và `process.on("SIGINT", ...)` gọi `shutdown`. `SIGINT` là khi bấm Ctrl+C, `SIGTERM` là khi Docker dừng container.
+- Cuối file: `main().catch((err) => { logger.fatal({ err }, "Failed to start"); process.exit(1); })`. Ví dụ DB chưa bật → `migrate()` lỗi → log rõ ràng rồi thoát, không treo.
+
+<a id="p1-b1-test"></a>
+
+### 1.11. `tests/app.test.ts` + chạy thử
+
+[→ Code mẫu](#p2-b1-test)
+
+**Test cần viết** (dùng `supertest`: `request(createApp()).get(...)`):
+
+| Gọi                                                                   | Mong đợi                                    |
+| --------------------------------------------------------------------- | ------------------------------------------- |
+| `GET /health`                                                         | `200`, `body.status === "ok"`               |
+| `GET /khong-co`                                                       | `404`, `body.error.code === "NOT_FOUND"`    |
+| `POST /health`, header `Content-Type: application/json`, body `{oops` | `400`, `body.error.code === "INVALID_JSON"` |
+
+**Kiểm tra cả bước:**
+
+```bash
+pnpm typecheck && pnpm check && pnpm test   # cả 3 phải xanh, test: 3 passed
+pnpm dev                                    # log: "Server listening on :3000"
+curl localhost:3000/health                  # {"status":"ok","uptime":...}
+docker compose exec db psql -U app -d auth -c "\dt"   # thấy bảng schema_migrations
+```
+
+Ctrl+C → log `Shutting down` rồi thoát. `pnpm dev` báo `Failed to start` kèm `ECONNREFUSED` → quên `docker compose up -d` (0.4).
 
 <a id="p1-b2"></a>
 
@@ -249,15 +556,19 @@ request → requireAuth: đọc "Bearer xxx" → jwt.verify → req.auth = { use
 
 **Vì sao cần 2 loại token?**
 
-| | Access token | Refresh token |
-| --- | --- | --- |
-| Dạng | JWT (có chữ ký, ai cũng đọc được nội dung) | Chuỗi ngẫu nhiên, không có ý nghĩa |
-| Sống | 15 phút | 30 ngày |
-| Gửi khi nào | Mọi request | Chỉ khi gọi `/auth/refresh` và `/auth/logout` |
-| Server kiểm tra | Chữ ký + hạn. **Không tra DB** → nhanh | Tra DB → thu hồi được bất cứ lúc nào |
-| Bị lộ thì | Kẻ gian dùng được tối đa 15 phút | Bị phát hiện ở bước 3 (xoay vòng) |
+|                 | Access token                               | Refresh token                                 |
+| --------------- | ------------------------------------------ | --------------------------------------------- |
+| Dạng            | JWT (có chữ ký, ai cũng đọc được nội dung) | Chuỗi ngẫu nhiên, không có ý nghĩa            |
+| Sống            | 15 phút                                    | 30 ngày                                       |
+| Gửi khi nào     | Mọi request                                | Chỉ khi gọi `/auth/refresh` và `/auth/logout` |
+| Server kiểm tra | Chữ ký + hạn. **Không tra DB** → nhanh     | Tra DB → thu hồi được bất cứ lúc nào          |
+| Bị lộ thì       | Kẻ gian dùng được tối đa 15 phút           | Bị phát hiện ở bước 3 (xoay vòng)             |
+
+<a id="p1-b2-1"></a>
 
 ### 2.1. `.env.example` + `src/config/env.ts`
+
+→ Code mẫu: [`.env.example`](#p2-b2-env-example) · [`env.ts`](#p2-b2-env)
 
 Thêm 3 biến:
 
@@ -267,50 +578,62 @@ Thêm 3 biến:
 
 Tạo secret bằng lệnh `node -e "console.log(require('crypto').randomBytes(48).toString('base64url'))"`.
 
+<a id="p1-b2-2"></a>
+
 ### 2.2. `src/errors.ts`
+
+[→ Code mẫu](#p2-b2-errors)
 
 Thêm các lớp con của `AppError`. Mỗi lớp nhận `(message, code)` có giá trị mặc định:
 
-| Lớp | Status | `code` mặc định |
-| --- | --- | --- |
-| `BadRequestError` | 400 | `BAD_REQUEST` |
-| `UnauthorizedError` | 401 | `UNAUTHORIZED` |
-| `ForbiddenError` | 403 | `FORBIDDEN` |
-| `NotFoundError` | 404 | `NOT_FOUND` |
-| `ConflictError` | 409 | `CONFLICT` |
+| Lớp                 | Status | `code` mặc định |
+| ------------------- | ------ | --------------- |
+| `BadRequestError`   | 400    | `BAD_REQUEST`   |
+| `UnauthorizedError` | 401    | `UNAUTHORIZED`  |
+| `ForbiddenError`    | 403    | `FORBIDDEN`     |
+| `NotFoundError`     | 404    | `NOT_FOUND`     |
+| `ConflictError`     | 409    | `CONFLICT`      |
 
 Chỗ ném lỗi truyền `code` riêng cho từng tình huống, ví dụ email trùng thì ném `ConflictError` với code `EMAIL_TAKEN`. Client dùng `code` để `switch`, không dùng `message`.
 
+<a id="p1-b2-3"></a>
+
 ### 2.3. `migrations/001_users_sessions.sql`
+
+[→ Code mẫu](#p2-b2-001-users-sessions)
 
 **Bảng `users`:**
 
-| Cột | Kiểu | Ghi chú |
-| --- | --- | --- |
-| `id` | `UUID PK DEFAULT gen_random_uuid()` | Dùng UUID, không dùng số tăng dần: không đoán được id của user khác |
-| `email` | `TEXT NOT NULL UNIQUE` | **Luôn lưu chữ thường** (zod transform trước khi insert) |
-| `email_verified_at` | `TIMESTAMPTZ` | `NULL` = chưa xác minh |
-| `password_hash` | `TEXT NOT NULL` | Bước 7 sẽ cho phép NULL |
-| `name` | `TEXT NOT NULL` | |
-| `avatar_url` | `TEXT` | `NULL` = chưa có ảnh |
-| `role` | `TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user','admin'))` | |
-| `created_at`, `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
+| Cột                        | Kiểu                                                            | Ghi chú                                                             |
+| -------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------- |
+| `id`                       | `UUID PK DEFAULT gen_random_uuid()`                             | Dùng UUID, không dùng số tăng dần: không đoán được id của user khác |
+| `email`                    | `TEXT NOT NULL UNIQUE`                                          | **Luôn lưu chữ thường** (zod transform trước khi insert)            |
+| `email_verified_at`        | `TIMESTAMPTZ`                                                   | `NULL` = chưa xác minh                                              |
+| `password_hash`            | `TEXT NOT NULL`                                                 | Bước 7 sẽ cho phép NULL                                             |
+| `name`                     | `TEXT NOT NULL`                                                 |                                                                     |
+| `avatar_url`               | `TEXT`                                                          | `NULL` = chưa có ảnh                                                |
+| `role`                     | `TEXT NOT NULL DEFAULT 'user' CHECK (role IN ('user','admin'))` |                                                                     |
+| `created_at`, `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()`                            |                                                                     |
 
 **Bảng `sessions`** (1 dòng = 1 thiết bị đang đăng nhập):
 
-| Cột | Ghi chú |
-| --- | --- |
-| `id UUID PK` | Nằm ở nửa đầu refresh token |
-| `user_id UUID FK → users ON DELETE CASCADE` | Xoá user thì xoá luôn phiên |
-| `token_hash TEXT NOT NULL` | SHA-256 của nửa sau refresh token. **Không lưu token gốc** |
-| `user_agent`, `ip` | Hiện ở màn "Thiết bị đang đăng nhập" |
-| `created_at`, `last_used_at` | |
-| `expires_at TIMESTAMPTZ NOT NULL` | |
-| `revoked_at TIMESTAMPTZ` | `NULL` = còn hiệu lực |
+| Cột                                         | Ghi chú                                                    |
+| ------------------------------------------- | ---------------------------------------------------------- |
+| `id UUID PK`                                | Nằm ở nửa đầu refresh token                                |
+| `user_id UUID FK → users ON DELETE CASCADE` | Xoá user thì xoá luôn phiên                                |
+| `token_hash TEXT NOT NULL`                  | SHA-256 của nửa sau refresh token. **Không lưu token gốc** |
+| `user_agent`, `ip`                          | Hiện ở màn "Thiết bị đang đăng nhập"                       |
+| `created_at`, `last_used_at`                |                                                            |
+| `expires_at TIMESTAMPTZ NOT NULL`           |                                                            |
+| `revoked_at TIMESTAMPTZ`                    | `NULL` = còn hiệu lực                                      |
 
 Thêm index một phần (partial index) tên `sessions_user_active` trên cột `user_id`, chỉ gồm các dòng `WHERE revoked_at IS NULL`. Lý do: các câu "liệt kê / thu hồi phiên của user" chỉ quan tâm phiên còn sống.
 
+<a id="p1-b2-4"></a>
+
 ### 2.4. `src/lib/password.ts`: `hashPassword`, `verifyPassword`, `DUMMY_PASSWORD_HASH`
+
+[→ Code mẫu](#p2-b2-password)
 
 **Hằng số (không export):** `KEY_LEN` = 64 byte; `PARAMS` = tham số scrypt theo OWASP: N = 2¹⁵, r = 8, p = 1, `maxmem` 64MB (mặc định của Node chỉ 32MB, không đủ cho N = 2¹⁵).
 
@@ -339,17 +662,25 @@ Thêm index một phần (partial index) tên `sessions_user_active` trên cột
 
 **`DUMMY_PASSWORD_HASH`** (export): kết quả của `hashPassword` một mật khẩu giả bất kỳ. Không `await`, nên đây là một **Promise** tạo 1 lần lúc load module. Dùng ở login, xem 2.12.
 
+<a id="p1-b2-5"></a>
+
 ### 2.5. `src/lib/crypto.ts`
 
-| Hàm | Trả về | Làm thế nào |
-| --- | --- | --- |
-| `randomToken(bytes = 32)` | Chuỗi 43 ký tự, dùng được trong URL | `randomBytes` rồi mã hoá `base64url` |
-| `sha256(value)` | Hex 64 ký tự | `createHash` với thuật toán SHA-256, xuất hex |
-| `safeEqual(a, b)` | `boolean` | Đổi 2 chuỗi sang `Buffer`, khác độ dài thì `false`, còn lại `timingSafeEqual` |
+[→ Code mẫu](#p2-b2-crypto)
+
+| Hàm                       | Trả về                              | Làm thế nào                                                                   |
+| ------------------------- | ----------------------------------- | ----------------------------------------------------------------------------- |
+| `randomToken(bytes = 32)` | Chuỗi 43 ký tự, dùng được trong URL | `randomBytes` rồi mã hoá `base64url`                                          |
+| `sha256(value)`           | Hex 64 ký tự                        | `createHash` với thuật toán SHA-256, xuất hex                                 |
+| `safeEqual(a, b)`         | `boolean`                           | Đổi 2 chuỗi sang `Buffer`, khác độ dài thì `false`, còn lại `timingSafeEqual` |
 
 **Vì sao token chỉ cần SHA-256 mà mật khẩu phải dùng scrypt?** Token là 32 byte ngẫu nhiên (2²⁵⁶ khả năng), không ai dò nổi. Mật khẩu do người đặt nên dễ đoán, phải băm chậm.
 
+<a id="p1-b2-6"></a>
+
 ### 2.6. `src/modules/users/users.repo.ts`
+
+[→ Code mẫu](#p2-b2-users-repo)
 
 **`type Role = "user" | "admin"`** (export, file khác import từ đây).
 
@@ -365,13 +696,17 @@ Thêm index một phần (partial index) tên `sessions_user_active` trên cột
 
 **`usersRepo`**: object chứa các hàm, mỗi hàm nhận tham số cuối `db` (kiểu `Db`, mặc định `pool`):
 
-| Hàm | Làm gì |
-| --- | --- |
-| `findById(id)` | Tìm theo khoá chính, trả `UserRow` hoặc `undefined` |
-| `findByEmail(email)` | Tìm theo email (đã là chữ thường), trả `UserRow` hoặc `undefined` |
-| `create({ email, passwordHash, name })` | `INSERT` rồi `RETURNING *`, trả dòng vừa tạo |
+| Hàm                                     | Làm gì                                                            |
+| --------------------------------------- | ----------------------------------------------------------------- |
+| `findById(id)`                          | Tìm theo khoá chính, trả `UserRow` hoặc `undefined`               |
+| `findByEmail(email)`                    | Tìm theo email (đã là chữ thường), trả `UserRow` hoặc `undefined` |
+| `create({ email, passwordHash, name })` | `INSERT` rồi `RETURNING *`, trả dòng vừa tạo                      |
+
+<a id="p1-b2-7"></a>
 
 ### 2.7. `src/modules/auth/tokens.ts`
+
+[→ Code mẫu](#p2-b2-tokens)
 
 **`AccessClaims`** = `{ userId, sessionId, role: Role }`. **`Tokens`** = `{ accessToken, refreshToken, expiresIn }`. `expiresIn` tính bằng giây, để client biết khi nào cần refresh.
 
@@ -395,20 +730,28 @@ Thêm index một phần (partial index) tên `sessions_user_active` trên cột
 
 **Refresh token**:
 
-| Hàm | Làm gì |
-| --- | --- |
-| `newRefreshSecret()` | `randomToken(32)` |
-| `formatRefreshToken(sessionId, secret)` | Nối 2 phần bằng dấu chấm: `<sessionId>.<secret>` |
-| `parseRefreshToken(token)` | Tách theo dấu chấm. Trả `{ sessionId, secret }`, hoặc `null` khi thiếu phần nào, có **nhiều hơn 2** phần, hoặc `sessionId` không khớp regex UUID |
+| Hàm                                     | Làm gì                                                                                                                                           |
+| --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `newRefreshSecret()`                    | `randomToken(32)`                                                                                                                                |
+| `formatRefreshToken(sessionId, secret)` | Nối 2 phần bằng dấu chấm: `<sessionId>.<secret>`                                                                                                 |
+| `parseRefreshToken(token)`              | Tách theo dấu chấm. Trả `{ sessionId, secret }`, hoặc `null` khi thiếu phần nào, có **nhiều hơn 2** phần, hoặc `sessionId` không khớp regex UUID |
 
 **Vì sao gắn `sessionId` vào token?** Để tra DB bằng khoá chính (`WHERE id = ...`), rồi mới so hash. Nếu chỉ có secret thì phải `WHERE token_hash = ...`, và không biết token thuộc phiên nào khi phát hiện dùng lại (bước 3).
 
+<a id="p1-b2-8"></a>
+
 ### 2.8. `src/modules/auth/sessions.repo.ts`
+
+[→ Code mẫu](#p2-b2-sessions-repo)
 
 - **`SessionRow`**: interface khớp từng cột của bảng `sessions`.
 - **`sessionsRepo`**: bước này chỉ cần **`create({ userId, tokenHash, userAgent?, ip?, ttlDays }, db = pool)`** → `SessionRow`. `INSERT` rồi `RETURNING *`; `userAgent`/`ip` không có thì lưu `NULL`. `expires_at` tính ngay trong SQL bằng `now() + make_interval(days => ...)`: dùng giờ của DB, không dùng giờ của server Node.
 
+<a id="p1-b2-9"></a>
+
 ### 2.9. `src/modules/auth/session.service.ts`: `ClientInfo`, `startSession(user, client, db?)`
+
+[→ Code mẫu](#p2-b2-session-service)
 
 **`ClientInfo`** (interface, export): `userAgent` và `ip`, đều không bắt buộc. Thông tin thiết bị lấy từ request, hiện trong danh sách thiết bị.
 
@@ -422,7 +765,11 @@ Thêm index một phần (partial index) tên `sessions_user_active` trên cột
   3. `accessToken` = `signAccessToken` với `userId`, `sessionId` = id phiên vừa tạo, `role` của user.
   4. `refreshToken` = `formatRefreshToken(id phiên, secret)`; `expiresIn` = `accessTtlSeconds()`.
 
+<a id="p1-b2-10"></a>
+
 ### 2.10. `src/types/express.d.ts` + `src/middleware/auth.ts`
+
+→ Code mẫu: [`express.d.ts`](#p2-b2-express-d) · [`auth.ts`](#p2-b2-auth)
 
 **`express.d.ts`**: mở rộng kiểu `Request` của Express (trong `declare global`, namespace `Express`) thêm field không bắt buộc `auth` kiểu `AccessClaims`.
 
@@ -439,7 +786,11 @@ Thêm index một phần (partial index) tên `sessions_user_active` trên cột
 
 **`clientInfo(req)`**: trả `ClientInfo` gồm header `user-agent` và `req.ip`.
 
+<a id="p1-b2-11"></a>
+
 ### 2.11. `src/modules/auth/auth.schema.ts`
+
+[→ Code mẫu](#p2-b2-auth-schema)
 
 - `email` (const, không export): email hợp lệ, tối đa 254 ký tự, **transform sang chữ thường**. Nhờ đó `An@Example.com` và `an@example.com` là cùng một tài khoản.
 - `passwordSchema` (export, bước 4 dùng lại): chuỗi **8–128 ký tự**. Có giới hạn trên vì scrypt băm chuỗi 1MB cũng tốn CPU.
@@ -447,7 +798,11 @@ Thêm index một phần (partial index) tên `sessions_user_active` trên cột
 - `loginSchema`: `email`, `password` chỉ cần 1–128 ký tự. Login **không** kiểm tra độ dài tối thiểu 8: quy tắc mật khẩu có thể đổi, user cũ vẫn phải đăng nhập được.
 - Export type `RegisterInput`, `LoginInput` (suy ra bằng `z.infer`).
 
+<a id="p1-b2-12"></a>
+
 ### 2.12. `src/modules/auth/auth.service.ts`: `class AuthService`
+
+[→ Code mẫu](#p2-b2-auth-service)
 
 **Hằng số:** `PG_UNIQUE_VIOLATION` = mã lỗi `23505` của Postgres (vi phạm `UNIQUE`).
 
@@ -472,23 +827,35 @@ Thêm index một phần (partial index) tên `sessions_user_active` trên cột
   2. `verifyPassword` với `password_hash` của user; **không có user thì dùng `await DUMMY_PASSWORD_HASH`**. Tức là **luôn băm 1 lần**, kể cả khi không có user.
   3. Không có user hoặc sai mật khẩu → ném `UnauthorizedError` code `INVALID_CREDENTIALS`.
   4. Trả `{ user, tokens }` như `register` (gọi `startSession`).
-- **Vì sao phải băm cả khi không có user?** Nếu email không tồn tại mà trả lời ngay (1ms), còn email có thật mất 80ms để băm, kẻ gian đo thời gian là biết email nào đã đăng ký (*timing attack*).
+- **Vì sao phải băm cả khi không có user?** Nếu email không tồn tại mà trả lời ngay (1ms), còn email có thật mất 80ms để băm, kẻ gian đo thời gian là biết email nào đã đăng ký (_timing attack_).
+
+<a id="p1-b2-13"></a>
 
 ### 2.13. `src/modules/auth/auth.routes.ts`: `authRouter(service)`
 
+[→ Code mẫu](#p2-b2-auth-routes)
+
 Là hàm nhận `service` và trả về `Router` (không phải biến `Router` dùng chung): test tạo service giả được, và mỗi app có router riêng.
 
-| Route | Handler |
-| --- | --- |
+| Route            | Handler                                                                               |
+| ---------------- | ------------------------------------------------------------------------------------- |
 | `POST /register` | Parse body bằng `registerSchema` → `service.register` (kèm `clientInfo(req)`) → `201` |
-| `POST /login` | Parse bằng `loginSchema` → `service.login` (kèm `clientInfo(req)`) → `200` |
+| `POST /login`    | Parse bằng `loginSchema` → `service.login` (kèm `clientInfo(req)`) → `200`            |
+
+<a id="p1-b2-14"></a>
 
 ### 2.14. `src/modules/me/me.service.ts` + `me.routes.ts`
+
+→ Code mẫu: [`me.service.ts`](#p2-b2-me-service) · [`me.routes.ts`](#p2-b2-me-routes)
 
 - **`class MeService`**, **`getProfile(userId)`**: `usersRepo.findById`. Không thấy → `404 USER_NOT_FOUND` (token còn hạn nhưng user đã bị xoá). Có thì trả qua `toPublicUser`. Bước 4 sẽ tách đoạn "tìm user, không thấy thì 404" ra hàm private `getUser` để dùng lại.
 - **`meRouter(service)`**: gắn `requireAuth` cho cả router ngay đầu hàm, nên mọi route `/me` đều cần đăng nhập. `GET /` → `getProfile` với `userId` lấy từ `currentAuth(req)`.
 
+<a id="p1-b2-15"></a>
+
 ### 2.15. `src/app.ts`
+
+[→ Code mẫu](#p2-b2-app)
 
 Mount `authRouter(new AuthService())` ở `/api/auth` và `meRouter(new MeService())` ở `/api/me`, sau `healthRouter` và trước `notFoundHandler`.
 
@@ -500,7 +867,11 @@ Mount `authRouter(new AuthService())` ở `/api/auth` và `meRouter(new MeServic
 - `jwt.verify` không ghi `algorithms` → bị tấn công bằng `alg: none`.
 - Log `req.body` của route login → mật khẩu nằm trong log. Đã có `redact` ở logger, nhưng tốt nhất là đừng log body.
 
+<a id="p1-b2-test"></a>
+
 **Test (`tests/helpers.ts` + `tests/auth.test.ts`):**
+
+→ Code mẫu: [`tests/helpers.ts`](#p2-b2-test-helpers) · [`tests/auth.test.ts`](#p2-b2-test-auth)
 
 - `helpers.ts`:
   - `resetDb()`: `TRUNCATE users CASCADE`.
@@ -560,25 +931,33 @@ UPDATE sessions SET token_hash = h(mới), last_used_at, expires_at = now()+30d
              └─ không có / đã thu hồi / hết hạn → 401 INVALID_REFRESH_TOKEN
 ```
 
+<a id="p1-b3-1"></a>
+
 ### 3.1. `src/modules/auth/sessions.repo.ts`: thêm hàm
+
+[→ Code mẫu](#p2-b3-sessions-repo)
 
 Các hàm mới chạy thẳng trên `pool`, chỉ `revokeAllForUser` nhận thêm `db` (bước 4 gọi nó trong transaction).
 
-| Hàm | Trả về | Làm gì |
-| --- | --- | --- |
-| `findById(id)` | `SessionRow` hoặc `undefined` | Tìm phiên theo khoá chính |
+| Hàm                                              | Trả về                                                 | Làm gì                                                                                                                                                                                                                                                                                                                     |
+| ------------------------------------------------ | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `findById(id)`                                   | `SessionRow` hoặc `undefined`                          | Tìm phiên theo khoá chính                                                                                                                                                                                                                                                                                                  |
 | `rotate({ id, oldHash, newHash, ip?, ttlDays })` | `SessionRow` **kèm `role` của user**, hoặc `undefined` | 1 câu `UPDATE sessions ... FROM users` (join để lấy role). Điều kiện: đúng `id`, **`token_hash` = `oldHash`**, chưa thu hồi, chưa hết hạn. Đặt `token_hash` = `newHash`, `last_used_at` = bây giờ, `ip` mới (không có thì giữ ip cũ, dùng `COALESCE`), `expires_at` = bây giờ + `ttlDays`. `RETURNING` dòng phiên + `role` |
-| `revoke(id, userId?)` | `boolean`: `true` khi đúng 1 dòng bị sửa | Đặt `revoked_at` = bây giờ cho phiên `id` còn sống. Có `userId` thì thêm điều kiện phiên phải thuộc user đó (để user chỉ thu hồi được phiên của mình) |
-| `revokeAllForUser(userId, exceptId?, db = pool)` | Số phiên bị thu hồi (`rowCount`, null thì 0) | Thu hồi mọi phiên còn sống của user, **trừ** `exceptId` nếu có (thiết bị đang dùng) |
-| `listActive(userId)` | `SessionRow[]` | Phiên chưa thu hồi, chưa hết hạn, mới dùng gần nhất lên đầu (`last_used_at` giảm dần) |
+| `revoke(id, userId?)`                            | `boolean`: `true` khi đúng 1 dòng bị sửa               | Đặt `revoked_at` = bây giờ cho phiên `id` còn sống. Có `userId` thì thêm điều kiện phiên phải thuộc user đó (để user chỉ thu hồi được phiên của mình)                                                                                                                                                                      |
+| `revokeAllForUser(userId, exceptId?, db = pool)` | Số phiên bị thu hồi (`rowCount`, null thì 0)           | Thu hồi mọi phiên còn sống của user, **trừ** `exceptId` nếu có (thiết bị đang dùng)                                                                                                                                                                                                                                        |
+| `listActive(userId)`                             | `SessionRow[]`                                         | Phiên chưa thu hồi, chưa hết hạn, mới dùng gần nhất lên đầu (`last_used_at` giảm dần)                                                                                                                                                                                                                                      |
 
 Mẹo cho tham số không bắt buộc: truyền `null` khi không có, và viết điều kiện dạng `($2::uuid IS NULL OR user_id = $2)`. Phải ép kiểu `::uuid` vì Postgres không đoán được kiểu của `NULL`.
 
 **`rotate` phải là 1 câu `UPDATE ... WHERE token_hash = cũ`** (compare-and-swap). Nếu viết thành `SELECT` rồi mới `UPDATE`, 2 request cùng token chạy song song sẽ cùng SELECT thấy khớp, và cùng nhận token mới.
 
-`expires_at` được dời thêm 30 ngày mỗi lần refresh (*sliding expiration*): người dùng thường xuyên thì không bao giờ bị đăng xuất, còn 30 ngày không mở app thì phải đăng nhập lại.
+`expires_at` được dời thêm 30 ngày mỗi lần refresh (_sliding expiration_): người dùng thường xuyên thì không bao giờ bị đăng xuất, còn 30 ngày không mở app thì phải đăng nhập lại.
+
+<a id="p1-b3-2"></a>
 
 ### 3.2. `src/modules/auth/session.service.ts`: thêm `refreshSession`, `endSession`
+
+[→ Code mẫu](#p2-b3-session-service)
 
 **`invalidRefresh`** (hàm const ở cấp module, không export): mỗi lần gọi tạo một `UnauthorizedError` code `INVALID_REFRESH_TOKEN`. Dùng ở 2 chỗ trong `refreshSession`.
 
@@ -604,26 +983,34 @@ Mẹo cho tham số không bắt buộc: truyền `null` khi không có, và vi�
   2. `sessionsRepo.findById`.
   3. Chỉ khi có phiên **và** `token_hash` của nó bằng `sha256` của secret trong token thì mới `sessionsRepo.revoke`. Phải khớp hash, vì biết mỗi `sessionId` (ví dụ do lộ qua log) thì không được phép đăng xuất người khác.
 
+<a id="p1-b3-3"></a>
+
 ### 3.3. `auth.schema.ts` + `auth.routes.ts`
+
+→ Code mẫu: [`auth.schema.ts`](#p2-b3-auth-schema) · [`auth.routes.ts`](#p2-b3-auth-routes)
 
 - `refreshSchema`: một field `refreshToken`, chuỗi 1–200 ký tự.
 - `POST /refresh`: parse body bằng `refreshSchema` → `refreshSession` (kèm `clientInfo(req)`) → `200 { tokens }`.
 - `POST /logout`: parse bằng `refreshSchema` → `endSession` → `204`. **Không cần access token**, vì lúc người dùng bấm đăng xuất thì access token có thể đã hết hạn.
 - 2 hàm này import thẳng từ `session.service.ts`, không đi qua `AuthService`.
 
+<a id="p1-b3-4"></a>
+
 ### 3.4. `me.service.ts` + `me.routes.ts`: quản lý thiết bị
 
-| Route | Service | Trả về |
-| --- | --- | --- |
-| `GET /sessions` | `listSessions(userId, currentSessionId)`: `sessionsRepo.listActive`, đổi mỗi dòng sang camelCase `id`, `userAgent`, `ip`, `createdAt`, `lastUsedAt`, thêm `current` (`true` khi id phiên bằng `sessionId` trong access token) | `{ items }` |
-| `DELETE /sessions/:id` | `revokeSession(userId, sessionId)`: `sessionsRepo.revoke` có truyền `userId`; trả `false` → `404 SESSION_NOT_FOUND` | `204` |
-| `DELETE /sessions` | `revokeOtherSessions(userId, currentSessionId)`: `sessionsRepo.revokeAllForUser` trừ phiên hiện tại | `{ revoked: <số phiên> }` |
+→ Code mẫu: [`me.service.ts`](#p2-b3-me-service) · [`me.routes.ts`](#p2-b3-me-routes)
+
+| Route                  | Service                                                                                                                                                                                                                       | Trả về                    |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
+| `GET /sessions`        | `listSessions(userId, currentSessionId)`: `sessionsRepo.listActive`, đổi mỗi dòng sang camelCase `id`, `userAgent`, `ip`, `createdAt`, `lastUsedAt`, thêm `current` (`true` khi id phiên bằng `sessionId` trong access token) | `{ items }`               |
+| `DELETE /sessions/:id` | `revokeSession(userId, sessionId)`: `sessionsRepo.revoke` có truyền `userId`; trả `false` → `404 SESSION_NOT_FOUND`                                                                                                           | `204`                     |
+| `DELETE /sessions`     | `revokeOtherSessions(userId, currentSessionId)`: `sessionsRepo.revokeAllForUser` trừ phiên hiện tại                                                                                                                           | `{ revoked: <số phiên> }` |
 
 `userId` và `sessionId` lấy từ `currentAuth(req)`. `:id` phải parse bằng schema `idParam` (khai báo đầu file `me.routes.ts`, `id` là `z.uuid()`). Không parse thì chuỗi rác đi thẳng vào câu SQL, và Postgres báo lỗi kiểu `uuid` thành 500.
 
 **Phía client, phải làm đúng (không làm thì người dùng bị đăng xuất vô cớ):**
 
-- **Chỉ 1 request refresh chạy tại một thời điểm.** App bắn 5 API cùng lúc, cả 5 nhận 401 và cùng gọi refresh với **cùng 1 token**. Request thứ 2 trở đi bị coi là dùng lại token, phiên bị thu hồi. Client phải dùng chung 1 Promise refresh (*single-flight*), giống kỹ thuật ở bước 5 của guide giá vàng.
+- **Chỉ 1 request refresh chạy tại một thời điểm.** App bắn 5 API cùng lúc, cả 5 nhận 401 và cùng gọi refresh với **cùng 1 token**. Request thứ 2 trở đi bị coi là dùng lại token, phiên bị thu hồi. Client phải dùng chung 1 Promise refresh (_single-flight_), giống kỹ thuật ở bước 5 của guide giá vàng.
 - Refresh xong phải **lưu refresh token mới ngay**, trước khi làm việc khác.
 
 **Cạm bẫy:**
@@ -632,7 +1019,11 @@ Mẹo cho tham số không bắt buộc: truyền `null` khi không có, và vi�
 - Ký access token mới bằng `role` cũ trong access token cũ → admin bị hạ quyền vẫn giữ quyền mãi. Luôn lấy `role` từ DB lúc refresh (`rotate` trả kèm `u.role`).
 - `DELETE /sessions/:id` không lọc `user_id` → user A đăng xuất được thiết bị của user B.
 
+<a id="p1-b3-test"></a>
+
 **Test (`tests/sessions.test.ts`):**
+
+→ Code mẫu: [`tests/sessions.test.ts`](#p2-b3-test-sessions)
 
 - refresh → 200, token mới khác token cũ, **cùng `sessionId`**, access token mới gọi `/me` được.
 - Dùng lại token cũ → 401 `REFRESH_TOKEN_REUSED`; sau đó token mới cũng 401.
@@ -652,13 +1043,17 @@ Mẹo cho tham số không bắt buộc: truyền `null` khi không có, và vi�
 
 **Mục tiêu:** `PATCH /api/me`, `PUT /api/me/password`, `DELETE /api/me`.
 
+<a id="p1-b4-1"></a>
+
 ### 4.1. `users.repo.ts`: thêm hàm
 
-| Hàm | Trả về | Ghi chú |
-| --- | --- | --- |
-| `updateProfile(id, input)` | `UserRow` sau khi sửa (`RETURNING *`), hoặc `undefined` nếu không có user | `input` gồm `name` và `avatarUrl`, đều không bắt buộc; **`avatarUrl` phải nhận cả `null`** (khớp `.nullable()` ở schema 4.2, khai báo thiếu `null` thì TS báo lỗi khi service truyền input vào). Chỉ sửa field **được gửi**, xem bên dưới. Chạy trên `pool` |
-| `updatePassword(id, passwordHash, db = pool)` | `void` | Nhận `db` vì được gọi trong transaction |
-| `delete(id)` | `void` | Xoá dòng user. Bảng `sessions` tự xoá theo nhờ `ON DELETE CASCADE` |
+[→ Code mẫu](#p2-b4-users-repo)
+
+| Hàm                                           | Trả về                                                                    | Ghi chú                                                                                                                                                                                                                                                     |
+| --------------------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `updateProfile(id, input)`                    | `UserRow` sau khi sửa (`RETURNING *`), hoặc `undefined` nếu không có user | `input` gồm `name` và `avatarUrl`, đều không bắt buộc; **`avatarUrl` phải nhận cả `null`** (khớp `.nullable()` ở schema 4.2, khai báo thiếu `null` thì TS báo lỗi khi service truyền input vào). Chỉ sửa field **được gửi**, xem bên dưới. Chạy trên `pool` |
+| `updatePassword(id, passwordHash, db = pool)` | `void`                                                                    | Nhận `db` vì được gọi trong transaction                                                                                                                                                                                                                     |
+| `delete(id)`                                  | `void`                                                                    | Xoá dòng user. Bảng `sessions` tự xoá theo nhờ `ON DELETE CASCADE`                                                                                                                                                                                          |
 
 Cả `updateProfile` lẫn `updatePassword` đều cập nhật `updated_at` = bây giờ.
 
@@ -667,7 +1062,11 @@ Cả `updateProfile` lẫn `updatePassword` đều cập nhật `updated_at` = b
 - `name`: không gửi thì truyền `null`, SQL dùng `COALESCE($2, name)` để giữ tên cũ.
 - `avatarUrl` khó hơn, vì phải phân biệt "không gửi" (giữ nguyên) với "gửi `null`" (xoá ảnh). `COALESCE` không phân biệt được 2 trường hợp này. Cách làm: truyền thêm 1 tham số boolean "có gửi `avatarUrl` không" (khác `undefined`), rồi `CASE WHEN $3::boolean THEN $4 ELSE avatar_url END`.
 
+<a id="p1-b4-2"></a>
+
 ### 4.2. `src/modules/me/me.schema.ts`
+
+[→ Code mẫu](#p2-b4-me-schema)
 
 - `updateProfileSchema`:
   - `name`: không bắt buộc, trim, 1–100 ký tự.
@@ -677,7 +1076,11 @@ Cả `updateProfile` lẫn `updatePassword` đều cập nhật `updated_at` = b
 - `deleteAccountSchema`: `password` 1–128 ký tự.
 - Export type `UpdateProfileInput`, `ChangePasswordInput`, `DeleteAccountInput`.
 
+<a id="p1-b4-3"></a>
+
 ### 4.3. `me.service.ts`
+
+[→ Code mẫu](#p2-b4-me-service)
 
 **`private getUser(userId)`** (mới, tách từ `getProfile` của bước 2)
 
@@ -714,13 +1117,17 @@ Cả `updateProfile` lẫn `updatePassword` đều cập nhật `updated_at` = b
 
 `listSessions`, `revokeSession`, `revokeOtherSessions` của bước 3 giữ nguyên.
 
+<a id="p1-b4-4"></a>
+
 ### 4.4. `me.routes.ts`
 
-| Route | Handler | Trả về |
-| --- | --- | --- |
-| `PATCH /` | Parse bằng `updateProfileSchema` → `service.updateProfile` | Profile mới |
-| `PUT /password` | Parse bằng `changePasswordSchema` → `service.changePassword` (truyền cả `sessionId`) | `204` |
-| `DELETE /` | Parse bằng `deleteAccountSchema` → `service.deleteAccount` | `204` |
+[→ Code mẫu](#p2-b4-me-routes)
+
+| Route           | Handler                                                                              | Trả về      |
+| --------------- | ------------------------------------------------------------------------------------ | ----------- |
+| `PATCH /`       | Parse bằng `updateProfileSchema` → `service.updateProfile`                           | Profile mới |
+| `PUT /password` | Parse bằng `changePasswordSchema` → `service.changePassword` (truyền cả `sessionId`) | `204`       |
+| `DELETE /`      | Parse bằng `deleteAccountSchema` → `service.deleteAccount`                           | `204`       |
 
 `userId`, `sessionId` lấy từ `currentAuth(req)`.
 
@@ -729,7 +1136,11 @@ Cả `updateProfile` lẫn `updatePassword` đều cập nhật `updated_at` = b
 - `UPDATE users SET name = $2, avatar_url = $3` → gửi mỗi `name` thì avatar bị xoá thành NULL.
 - Đổi mật khẩu mà không thu hồi phiên khác → kẻ gian vẫn ở lại trong tài khoản tới 30 ngày.
 
+<a id="p1-b4-test"></a>
+
 **Test (`tests/profile.test.ts`):**
+
+→ Code mẫu: [`tests/profile.test.ts`](#p2-b4-test-profile)
 
 - Sửa tên + avatar.
 - Chỉ gửi avatar thì tên giữ nguyên; `avatarUrl: null` thì avatar bị xoá.
@@ -767,38 +1178,52 @@ reset(token, newPassword) → transaction:
        └─ có → đổi mật khẩu + đánh dấu email đã xác minh + THU HỒI MỌI PHIÊN
 ```
 
+<a id="p1-b5-1"></a>
+
 ### 5.1. env
 
-| Biến | Mặc định | Ghi chú |
-| --- | --- | --- |
-| `APP_URL` | (bắt buộc) | `z.url()`. Link trong email trỏ về đây |
-| `SMTP_HOST` | `localhost` | Dev là Mailpit |
-| `SMTP_PORT` | `1025` | Prod thường là `587` (STARTTLS) hoặc `465` (SSL) |
-| `SMTP_SECURE` | `false` | `true` khi dùng cổng 465 |
-| `SMTP_USER`, `SMTP_PASS` | trống | Trống thì không gửi thông tin đăng nhập SMTP (Mailpit không cần) |
-| `MAIL_FROM` | `Aihay <no-reply@aihay.local>` | |
+→ Code mẫu: [`.env.example`](#p2-b5-env-example) · [`env.ts`](#p2-b5-env)
+
+| Biến                     | Mặc định                       | Ghi chú                                                          |
+| ------------------------ | ------------------------------ | ---------------------------------------------------------------- |
+| `APP_URL`                | (bắt buộc)                     | `z.url()`. Link trong email trỏ về đây                           |
+| `SMTP_HOST`              | `localhost`                    | Dev là Mailpit                                                   |
+| `SMTP_PORT`              | `1025`                         | Prod thường là `587` (STARTTLS) hoặc `465` (SSL)                 |
+| `SMTP_SECURE`            | `false`                        | `true` khi dùng cổng 465                                         |
+| `SMTP_USER`, `SMTP_PASS` | trống                          | Trống thì không gửi thông tin đăng nhập SMTP (Mailpit không cần) |
+| `MAIL_FROM`              | `Aihay <no-reply@aihay.local>` |                                                                  |
 
 **Cạm bẫy với env dạng boolean:** `z.coerce.boolean()` biến chuỗi `"false"` thành `true`, vì chuỗi khác rỗng nào cũng là truthy. Khai báo helper `bool` đầu `env.ts`: chỉ nhận đúng `"true"`/`"false"` (`z.enum`) rồi transform thành boolean. `SMTP_SECURE` dùng `bool`, mặc định `false`. `SMTP_USER`, `SMTP_PASS` là chuỗi không bắt buộc.
 
-`errors.ts`: thêm `TooManyRequestsError` (429, code mặc định `TOO_MANY_REQUESTS`).
+<a id="p1-b5-errors"></a>
+
+`errors.ts`: thêm `TooManyRequestsError` (429, code mặc định `TOO_MANY_REQUESTS`). [→ Code mẫu](#p2-b5-errors)
+
+<a id="p1-b5-2"></a>
 
 ### 5.2. `migrations/002_user_tokens.sql`
 
+[→ Code mẫu](#p2-b5-002-user-tokens)
+
 Bảng `user_tokens` chứa token 1 lần dùng gửi qua email:
 
-| Cột | Ghi chú |
-| --- | --- |
-| `id BIGSERIAL PK` | |
-| `user_id UUID NOT NULL FK → users ON DELETE CASCADE` | |
-| `purpose TEXT NOT NULL` | `CHECK` chỉ nhận `verify_email` hoặc `reset_password` |
-| `token_hash TEXT NOT NULL UNIQUE` | Chỉ lưu SHA-256, không lưu token gốc |
-| `expires_at TIMESTAMPTZ NOT NULL` | |
-| `used_at TIMESTAMPTZ` | `NULL` = chưa dùng |
-| `created_at TIMESTAMPTZ NOT NULL DEFAULT now()` | Dùng cho cooldown gửi lại |
+| Cột                                                  | Ghi chú                                               |
+| ---------------------------------------------------- | ----------------------------------------------------- |
+| `id BIGSERIAL PK`                                    |                                                       |
+| `user_id UUID NOT NULL FK → users ON DELETE CASCADE` |                                                       |
+| `purpose TEXT NOT NULL`                              | `CHECK` chỉ nhận `verify_email` hoặc `reset_password` |
+| `token_hash TEXT NOT NULL UNIQUE`                    | Chỉ lưu SHA-256, không lưu token gốc                  |
+| `expires_at TIMESTAMPTZ NOT NULL`                    |                                                       |
+| `used_at TIMESTAMPTZ`                                | `NULL` = chưa dùng                                    |
+| `created_at TIMESTAMPTZ NOT NULL DEFAULT now()`      | Dùng cho cooldown gửi lại                             |
 
 Thêm index `user_tokens_user` trên `(user_id, purpose)`.
 
+<a id="p1-b5-3"></a>
+
 ### 5.3. `src/lib/mailer.ts`
+
+[→ Code mẫu](#p2-b5-mailer)
 
 - **`MailMessage`** (interface): `to`, `subject`, `text`, `html` (không bắt buộc).
 - **`Mailer`** (interface): một method `send(msg)` trả Promise rỗng. Service chỉ biết interface này, giống cách `PriceService` chỉ biết `PriceSource`.
@@ -806,7 +1231,11 @@ Thêm index `user_tokens_user` trên `(user_id, purpose)`.
   - Field private `transport`, tạo bằng `nodemailer.createTransport` từ `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`; chỉ gửi `auth` (user/pass) khi có `SMTP_USER`; `connectionTimeout` 10 giây. Hàm này **chưa mở kết nối**, lần `send` đầu tiên mới kết nối.
   - `send(msg)`: `sendMail` với `from` = `MAIL_FROM` cộng các field của `msg`.
 
+<a id="p1-b5-4"></a>
+
 ### 5.4. `src/modules/auth/emails.ts`
+
+[→ Code mẫu](#p2-b5-emails)
 
 - `link(path, token)` (const, không export): ghép `APP_URL` + `path` + `?token=<token>`.
 - `verifyEmailMessage(to, name, token)`: link `/verify-email`, subject "Xác minh email của bạn", ghi hết hạn sau 24 giờ.
@@ -818,20 +1247,30 @@ Cả hai trả `MailMessage` dạng `text` (không có `html`). Nội dung email
 - Thời hạn của link.
 - "Nếu bạn không yêu cầu thì bỏ qua email này".
 
+<a id="p1-b5-5"></a>
+
 ### 5.5. `src/modules/auth/user-tokens.repo.ts`
+
+[→ Code mẫu](#p2-b5-user-tokens-repo)
 
 **`TokenPurpose`** (type, export): `verify_email` hoặc `reset_password`. Object **`userTokensRepo`**:
 
-| Hàm | Trả về | Ghi chú |
-| --- | --- | --- |
-| `create({ userId, purpose, tokenHash, ttlMinutes }, db = pool)` | `void` | `INSERT`, `expires_at` = bây giờ + `ttlMinutes` phút (`make_interval(mins => ...)`) |
-| `consume(tokenHash, purpose, db = pool)` | `user_id`, hoặc `undefined` | **1 câu `UPDATE`** đặt `used_at` = bây giờ, điều kiện: đúng hash, đúng `purpose`, `used_at IS NULL`, chưa hết hạn; `RETURNING user_id`. 2 request dùng cùng link cùng lúc thì chỉ 1 request nhận được `user_id` |
-| `invalidateAll(userId, purpose, db = pool)` | `void` | Đặt `used_at` = bây giờ cho mọi token chưa dùng của user với `purpose` đó. Gửi link mới thì link cũ chết |
-| `lastCreatedAt(userId, purpose)` | `Date`, hoặc `undefined` | `created_at` của token mới nhất (sắp giảm dần, lấy 1). Để chặn bấm "gửi lại" liên tục. Chạy trên `pool` |
+| Hàm                                                             | Trả về                      | Ghi chú                                                                                                                                                                                                         |
+| --------------------------------------------------------------- | --------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `create({ userId, purpose, tokenHash, ttlMinutes }, db = pool)` | `void`                      | `INSERT`, `expires_at` = bây giờ + `ttlMinutes` phút (`make_interval(mins => ...)`)                                                                                                                             |
+| `consume(tokenHash, purpose, db = pool)`                        | `user_id`, hoặc `undefined` | **1 câu `UPDATE`** đặt `used_at` = bây giờ, điều kiện: đúng hash, đúng `purpose`, `used_at IS NULL`, chưa hết hạn; `RETURNING user_id`. 2 request dùng cùng link cùng lúc thì chỉ 1 request nhận được `user_id` |
+| `invalidateAll(userId, purpose, db = pool)`                     | `void`                      | Đặt `used_at` = bây giờ cho mọi token chưa dùng của user với `purpose` đó. Gửi link mới thì link cũ chết                                                                                                        |
+| `lastCreatedAt(userId, purpose)`                                | `Date`, hoặc `undefined`    | `created_at` của token mới nhất (sắp giảm dần, lấy 1). Để chặn bấm "gửi lại" liên tục. Chạy trên `pool`                                                                                                         |
 
-`users.repo.ts` thêm **`markEmailVerified(id, db = pool)`** → `void`: đặt `email_verified_at` = bây giờ **chỉ khi đang `NULL`** (dùng `COALESCE`, đã xác minh thì giữ thời điểm cũ), cập nhật `updated_at`. Gọi nhiều lần cũng không sao.
+<a id="p1-b5-users-repo"></a>
+
+`users.repo.ts` thêm **`markEmailVerified(id, db = pool)`** → `void`: đặt `email_verified_at` = bây giờ **chỉ khi đang `NULL`** (dùng `COALESCE`, đã xác minh thì giữ thời điểm cũ), cập nhật `updated_at`. Gọi nhiều lần cũng không sao. [→ Code mẫu](#p2-b5-users-repo)
+
+<a id="p1-b5-6"></a>
 
 ### 5.6. `auth.schema.ts`
+
+[→ Code mẫu](#p2-b5-auth-schema)
 
 - `oneTimeToken` (const, không export): chuỗi 1–200 ký tự.
 - `verifyEmailSchema`: `token` (= `oneTimeToken`).
@@ -839,7 +1278,11 @@ Cả hai trả `MailMessage` dạng `text` (không có `html`). Nội dung email
 - `resetPasswordSchema`: `token` (= `oneTimeToken`), `newPassword` (= `passwordSchema`).
 - Export thêm type `ResetPasswordInput`.
 
+<a id="p1-b5-7"></a>
+
 ### 5.7. `auth.service.ts`
+
+[→ Code mẫu](#p2-b5-auth-service)
 
 **Hằng số** (thêm cạnh `PG_UNIQUE_VIOLATION`): `VERIFY_TTL_MINUTES` = 24 giờ tính bằng phút, `RESET_TTL_MINUTES` = 30, `RESEND_COOLDOWN_MS` = 60 giây.
 
@@ -904,16 +1347,20 @@ Cả hai trả `MailMessage` dạng `text` (không có `html`). Nội dung email
 
 **Vì sao `resetPassword` đánh dấu email đã xác minh?** Mở được link trong hộp thư nghĩa là người đó sở hữu email.
 
+<a id="p1-b5-8"></a>
+
 ### 5.8. `auth.routes.ts` + `app.ts`
+
+→ Code mẫu: [`auth.routes.ts`](#p2-b5-auth-routes) · [`app.ts`](#p2-b5-app)
 
 **Routes** (đều trả `204`):
 
-| Route | Handler | Cần đăng nhập |
-| --- | --- | --- |
-| `POST /email/verify` | Parse bằng `verifyEmailSchema` → `service.verifyEmail(token)` | |
-| `POST /email/resend` | `service.resendVerification` với `userId` từ `currentAuth(req)` | ✓ (`requireAuth` gắn riêng route này, trước handler) |
-| `POST /password/forgot` | Parse bằng `forgotPasswordSchema` → `service.forgotPassword(email)` | |
-| `POST /password/reset` | Parse bằng `resetPasswordSchema` → `service.resetPassword` | |
+| Route                   | Handler                                                             | Cần đăng nhập                                        |
+| ----------------------- | ------------------------------------------------------------------- | ---------------------------------------------------- |
+| `POST /email/verify`    | Parse bằng `verifyEmailSchema` → `service.verifyEmail(token)`       |                                                      |
+| `POST /email/resend`    | `service.resendVerification` với `userId` từ `currentAuth(req)`     | ✓ (`requireAuth` gắn riêng route này, trước handler) |
+| `POST /password/forgot` | Parse bằng `forgotPasswordSchema` → `service.forgotPassword(email)` |                                                      |
+| `POST /password/reset`  | Parse bằng `resetPasswordSchema` → `service.resetPassword`          |                                                      |
 
 **`app.ts`:**
 
@@ -929,7 +1376,11 @@ Cả hai trả `MailMessage` dạng `text` (không có `html`). Nội dung email
 - Reset mật khẩu mà không thu hồi phiên → kẻ gian đã vào được tài khoản vẫn ở lại.
 - Không huỷ link cũ khi gửi link mới → mọi link từng gửi đều còn dùng được tới khi hết hạn.
 
+<a id="p1-b5-test"></a>
+
 **Test:**
+
+→ Code mẫu: [`tests/helpers.ts`](#p2-b5-test-helpers) · [`tests/email.test.ts`](#p2-b5-test-email)
 
 - `tests/helpers.ts`:
   - `class FakeMailer implements Mailer` lưu thư vào mảng `sent`. Method `lastToken(to)` lấy token từ link trong thư gần nhất gửi tới `to` (regex `token=([\w-]+)`), không có thì ném lỗi.
@@ -963,12 +1414,20 @@ Cả hai trả `MailMessage` dạng `text` (không có `html`). Nội dung email
 - `GET /api/admin/users?q=&limit=&offset=` và `PATCH /api/admin/users/:id/role { role }`. Chỉ admin gọi được, user thường nhận 403.
 - Login / register / quên mật khẩu... gọi quá `AUTH_RATE_LIMIT_MAX` lần trong 15 phút / IP → `429 TOO_MANY_REQUESTS`.
 
+<a id="p1-b6-1"></a>
+
 ### 6.1. env
+
+→ Code mẫu: [`.env.example`](#p2-b6-env-example) · [`env.ts`](#p2-b6-env)
 
 - `AUTH_RATE_LIMIT_MAX`: số nguyên dương, mặc định `10`.
 - `TRUST_PROXY`: số proxy đứng trước app, số nguyên ≥ 0, mặc định `0`. Chạy sau Caddy thì đặt `1`.
 
+<a id="p1-b6-2"></a>
+
 ### 6.2. `src/middleware/auth.ts`: `requireRole(...roles)`
+
+[→ Code mẫu](#p2-b6-auth)
 
 - **Nhận:** `...roles: Role[]`.
 - **Trả về:** một middleware. Đặt **sau** `requireAuth`.
@@ -978,7 +1437,11 @@ Cả hai trả `MailMessage` dạng `text` (không có `html`). Nội dung email
   - Còn lại → `next()`. Lỗi cũng đi qua `next(err)`.
 - `role` lấy từ access token. Admin đổi quyền một user thì quyền mới có hiệu lực **sau lần refresh tới của user đó** (tối đa 15 phút).
 
+<a id="p1-b6-3"></a>
+
 ### 6.3. `src/middleware/rate-limit.ts`: `authRateLimit(max)`
+
+[→ Code mẫu](#p2-b6-rate-limit)
 
 - **Trả về:** middleware của `express-rate-limit`, cấu hình:
   - cửa sổ (`windowMs`) 15 phút, `limit` = `max`;
@@ -988,11 +1451,19 @@ Cả hai trả `MailMessage` dạng `text` (không có `html`). Nội dung email
   - **Có:** `register`, `login`, `email/verify`, `password/forgot`, `password/reset` (và các route đăng nhập ở phase sau).
   - **Không:** `refresh`. App gọi refresh thường xuyên, dính rate limit thì người dùng bị đăng xuất.
 
+<a id="p1-b6-4"></a>
+
 ### 6.4. `auth.routes.ts`
+
+[→ Code mẫu](#p2-b6-auth-routes)
 
 `authRouter` nhận thêm tham số thứ 2 `opts` có field `rateLimitMax`. Đầu hàm tạo `limit` bằng `authRateLimit(opts.rateLimitMax)`, rồi gắn `limit` làm middleware đứng trước handler của các route ở danh sách "Có" (6.3). Tạo limiter **bên trong hàm**, không tạo ở cấp module. Lý do: mỗi app có bộ đếm riêng, nên test nào tạo app với giới hạn 3 thì không ảnh hưởng test khác.
 
+<a id="p1-b6-5"></a>
+
 ### 6.5. `users.repo.ts`: `setRole`, `list`
+
+[→ Code mẫu](#p2-b6-users-repo)
 
 Cả 2 hàm chạy trên `pool`.
 
@@ -1010,7 +1481,11 @@ Cả 2 hàm chạy trên `pool`.
   3. Chạy 2 câu song song bằng `Promise.all`. Không có dòng đếm thì `total` = 0.
 - **Vì sao không dùng `LIKE '%' || q || '%'`:** người dùng gõ `%` hay `_` sẽ thành ký tự đại diện, phải escape. `strpos` tìm chuỗi con đúng nghĩa đen.
 
+<a id="p1-b6-6"></a>
+
 ### 6.6. `src/modules/admin/admin.routes.ts`: `adminRouter()`
+
+[→ Code mẫu](#p2-b6-admin-routes)
 
 Schema khai báo đầu file:
 
@@ -1028,7 +1503,11 @@ Router (không có service, gọi thẳng `usersRepo`):
   3. `usersRepo.setRole`. Trả `undefined` → `404 USER_NOT_FOUND`.
   4. Trả user qua `toPublicUser`.
 
+<a id="p1-b6-7"></a>
+
 ### 6.7. `app.ts`
+
+[→ Code mẫu](#p2-b6-app)
 
 - Đặt `trust proxy` = `TRUST_PROXY` ngay sau dòng tắt `x-powered-by`.
 - `AppDeps` thêm `authRateLimitMax`. Trong `createApp`, lấy từ `overrides`, không có thì dùng `AUTH_RATE_LIMIT_MAX` (test truyền số nhỏ).
@@ -1050,7 +1529,11 @@ Sau đó người đó gọi `/auth/refresh` (hoặc đăng nhập lại) để 
 - **Đặt `TRUST_PROXY` lớn hơn số proxy thật** → kẻ gian tự gửi header `X-Forwarded-For: <ip bất kỳ>` để đổi IP và qua mặt rate limit.
 - Store của rate limit nằm trong RAM: restart là reset, chạy nhiều instance thì mỗi instance đếm riêng. Xem [Mở rộng sau](04-ZALO-MINI-APP.md#mo-rong).
 
+<a id="p1-b6-test"></a>
+
 **Test (`tests/admin.test.ts`):**
+
+→ Code mẫu: [`tests/helpers.ts`](#p2-b6-test-helpers) · [`tests/admin.test.ts`](#p2-b6-test-admin)
 
 - `helpers.ts`: thêm `makeAdmin(app, u)`: sửa `role` của user thành `admin` thẳng trong DB → `POST /api/auth/refresh` bằng refresh token của user → trả chuỗi `Bearer <accessToken mới>`.
 - User thường gọi `/api/admin/users` → 403.
@@ -1065,20 +1548,20 @@ Sau đó người đó gọi `/auth/refresh` (hoặc đăng nhập lại) để 
 
 # LỖI HAY GẶP (PHASE 1)
 
-| Triệu chứng | Nguyên nhân | Sửa |
-| --- | --- | --- |
-| `Invalid environment variables: JWT_SECRET ...` | Thiếu hoặc ngắn hơn 32 ký tự | Tạo bằng lệnh ở 2.1 |
-| `ECONNREFUSED :5435` | Chưa bật DB | `docker compose up -d` |
-| `database "auth_test" does not exist` | Chưa tạo DB test | Lệnh ở 0.4 |
-| Test lúc pass lúc fail, lỗi kiểu dữ liệu biến mất | Các file test chạy song song, cùng `TRUNCATE` 1 DB | `fileParallelism: false` trong `vitest.config.mts` |
-| Test treo không thoát | Pool chưa đóng | `afterAll(() => pool.end())` |
-| `invalid input syntax for type uuid` → 500 | Đưa chuỗi rác vào cột UUID | Parse `:id` bằng `z.uuid()`; refresh token kiểm tra UUID trong `parseRefreshToken` |
-| Đăng ký 2 lần cùng email, lần 2 ra 500 | Không bắt mã lỗi `23505` | Bắt `23505` → `ConflictError` |
-| App bị đăng xuất liên tục | Client gọi refresh song song bằng cùng 1 token → bị coi là dùng lại | Single-flight refresh ở client (bước 3) |
-| Không thấy email | Mailpit chưa chạy / sai `SMTP_PORT` | `docker compose ps`, mở http://localhost:8025 |
-| `SMTP_SECURE=false` mà vẫn bật SSL | Dùng `z.coerce.boolean()` | Dùng `z.enum(["true","false"])` (5.1) |
-| Gmail SMTP báo `Invalid login` | Dùng mật khẩu Gmail thường | Bật xác minh 2 bước, tạo **App Password**, `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `SMTP_SECURE=true` |
-| Mọi người dùng cùng dính 429 | `TRUST_PROXY` sai khi chạy sau Caddy | `TRUST_PROXY=1` |
+| Triệu chứng                                       | Nguyên nhân                                                         | Sửa                                                                                                        |
+| ------------------------------------------------- | ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- |
+| `Invalid environment variables: JWT_SECRET ...`   | Thiếu hoặc ngắn hơn 32 ký tự                                        | Tạo bằng lệnh ở 2.1                                                                                        |
+| `ECONNREFUSED :5435`                              | Chưa bật DB                                                         | `docker compose up -d`                                                                                     |
+| `database "auth_test" does not exist`             | Chưa tạo DB test                                                    | Lệnh ở 0.4                                                                                                 |
+| Test lúc pass lúc fail, lỗi kiểu dữ liệu biến mất | Các file test chạy song song, cùng `TRUNCATE` 1 DB                  | `fileParallelism: false` trong `vitest.config.mts`                                                         |
+| Test treo không thoát                             | Pool chưa đóng                                                      | `afterAll(() => pool.end())`                                                                               |
+| `invalid input syntax for type uuid` → 500        | Đưa chuỗi rác vào cột UUID                                          | Parse `:id` bằng `z.uuid()`; refresh token kiểm tra UUID trong `parseRefreshToken`                         |
+| Đăng ký 2 lần cùng email, lần 2 ra 500            | Không bắt mã lỗi `23505`                                            | Bắt `23505` → `ConflictError`                                                                              |
+| App bị đăng xuất liên tục                         | Client gọi refresh song song bằng cùng 1 token → bị coi là dùng lại | Single-flight refresh ở client (bước 3)                                                                    |
+| Không thấy email                                  | Mailpit chưa chạy / sai `SMTP_PORT`                                 | `docker compose ps`, mở http://localhost:8025                                                              |
+| `SMTP_SECURE=false` mà vẫn bật SSL                | Dùng `z.coerce.boolean()`                                           | Dùng `z.enum(["true","false"])` (5.1)                                                                      |
+| Gmail SMTP báo `Invalid login`                    | Dùng mật khẩu Gmail thường                                          | Bật xác minh 2 bước, tạo **App Password**, `SMTP_HOST=smtp.gmail.com`, `SMTP_PORT=465`, `SMTP_SECURE=true` |
+| Mọi người dùng cùng dính 429                      | `TRUST_PROXY` sai khi chạy sau Caddy                                | `TRUST_PROXY=1`                                                                                            |
 
 ---
 
@@ -1092,7 +1575,9 @@ Mỗi bước chỉ liệt kê file **mới hoặc có sửa**, nội dung là *
 
 Thứ tự viết: `.env.example` → `src/config/env.ts` → `src/config/logger.ts` → `src/errors.ts` → `src/middleware/error-handler.ts` → `src/modules/health/health.routes.ts` → `src/db/pool.ts` → `src/db/migrate.ts` → `src/app.ts` → `src/server.ts`
 
-**`.env.example`**
+<a id="p2-b1-env-example"></a>
+
+**`.env.example`** · [↑ Hướng dẫn](#p1-b1-env-example)
 
 ```bash
 NODE_ENV=development
@@ -1102,29 +1587,40 @@ CORS_ORIGIN=*
 DATABASE_URL=postgres://app:app@localhost:5435/auth
 ```
 
-**`src/config/env.ts`**
+<a id="p2-b1-env"></a>
+
+**`src/config/env.ts`** · [↑ Hướng dẫn](#p1-b1-env)
 
 ```ts
 import { z } from "zod";
 
 const schema = z.object({
-  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  NODE_ENV: z
+    .enum(["development", "test", "production"])
+    .default("development"),
   PORT: z.coerce.number().int().positive().default(3000),
-  LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
+  LOG_LEVEL: z
+    .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
+    .default("info"),
   CORS_ORIGIN: z.string().default("*"),
   DATABASE_URL: z.string().min(1),
 });
 
 const parsed = schema.safeParse(process.env);
 if (!parsed.success) {
-  console.error("Invalid environment variables:", z.prettifyError(parsed.error));
+  console.error(
+    "Invalid environment variables:",
+    z.prettifyError(parsed.error),
+  );
   process.exit(1);
 }
 
 export const env = parsed.data;
 ```
 
-**`src/config/logger.ts`**
+<a id="p2-b1-logger"></a>
+
+**`src/config/logger.ts`** · [↑ Hướng dẫn](#p1-b1-logger)
 
 ```ts
 import pino from "pino";
@@ -1133,14 +1629,22 @@ import { env } from "./env";
 export const logger = pino({
   level: env.LOG_LEVEL,
   // Không bao giờ để mật khẩu / token lọt vào log.
-  redact: ["req.headers.authorization", "*.password", "*.refreshToken", "*.token", "*.code"],
+  redact: [
+    "req.headers.authorization",
+    "*.password",
+    "*.refreshToken",
+    "*.token",
+    "*.code",
+  ],
   ...(env.NODE_ENV === "development"
     ? { transport: { target: "pino-pretty", options: { colorize: true } } }
     : {}),
 });
 ```
 
-**`src/errors.ts`**
+<a id="p2-b1-errors"></a>
+
+**`src/errors.ts`** · [↑ Hướng dẫn](#p1-b1-errors)
 
 ```ts
 export class AppError extends Error {
@@ -1162,7 +1666,9 @@ export class NotFoundError extends AppError {
 }
 ```
 
-**`src/middleware/error-handler.ts`**
+<a id="p2-b1-error-handler"></a>
+
+**`src/middleware/error-handler.ts`** · [↑ Hướng dẫn](#p1-b1-error-handler)
 
 ```ts
 import type { ErrorRequestHandler, RequestHandler } from "express";
@@ -1180,7 +1686,10 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
       error: {
         code: "VALIDATION_ERROR",
         message: "Validation failed",
-        details: err.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
+        details: err.issues.map((i) => ({
+          path: i.path.join("."),
+          message: i.message,
+        })),
       },
     });
     return;
@@ -1193,15 +1702,21 @@ export const errorHandler: ErrorRequestHandler = (err, _req, res, _next) => {
   }
   // Body JSON hỏng: express.json() ném lỗi có status 400.
   if (err?.type === "entity.parse.failed") {
-    res.status(400).json({ error: { code: "INVALID_JSON", message: "Malformed JSON body" } });
+    res.status(400).json({
+      error: { code: "INVALID_JSON", message: "Malformed JSON body" },
+    });
     return;
   }
   logger.error({ err }, "Unhandled error");
-  res.status(500).json({ error: { code: "INTERNAL_ERROR", message: "Internal server error" } });
+  res.status(500).json({
+    error: { code: "INTERNAL_ERROR", message: "Internal server error" },
+  });
 };
 ```
 
-**`src/modules/health/health.routes.ts`**
+<a id="p2-b1-health"></a>
+
+**`src/modules/health/health.routes.ts`** · [↑ Hướng dẫn](#p1-b1-health)
 
 ```ts
 import { Router } from "express";
@@ -1213,7 +1728,9 @@ healthRouter.get("/health", (_req, res) => {
 });
 ```
 
-**`src/db/pool.ts`**
+<a id="p2-b1-pool"></a>
+
+**`src/db/pool.ts`** · [↑ Hướng dẫn](#p1-b1-pool)
 
 ```ts
 import pg from "pg";
@@ -1227,13 +1744,17 @@ export const pool = new pg.Pool({
   statement_timeout: 10_000,
 });
 
-pool.on("error", (err) => logger.error({ err }, "Unexpected idle PostgreSQL client error"));
+pool.on("error", (err) =>
+  logger.error({ err }, "Unexpected idle PostgreSQL client error"),
+);
 
 /** Cả `pool` lẫn 1 client đang trong transaction đều có `.query()`. Repo nhận kiểu này. */
 export type Db = Pick<pg.Pool, "query">;
 
 /** Chạy `fn` trong 1 transaction: lỗi ở bất kỳ câu nào thì ROLLBACK toàn bộ. */
-export async function withTransaction<T>(fn: (tx: pg.PoolClient) => Promise<T>): Promise<T> {
+export async function withTransaction<T>(
+  fn: (tx: pg.PoolClient) => Promise<T>,
+): Promise<T> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -1249,7 +1770,9 @@ export async function withTransaction<T>(fn: (tx: pg.PoolClient) => Promise<T>):
 }
 ```
 
-**`src/db/migrate.ts`**
+<a id="p2-b1-migrate"></a>
+
+**`src/db/migrate.ts`** · [↑ Hướng dẫn](#p1-b1-migrate)
 
 ```ts
 import { readdir, readFile } from "node:fs/promises";
@@ -1269,7 +1792,9 @@ export async function migrate(): Promise<void> {
         name TEXT PRIMARY KEY,
         applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
       )`);
-    const { rows } = await client.query<{ name: string }>("SELECT name FROM schema_migrations");
+    const { rows } = await client.query<{ name: string }>(
+      "SELECT name FROM schema_migrations",
+    );
     const applied = new Set(rows.map((r) => r.name));
     const files = (await readdir(dir)).filter((f) => f.endsWith(".sql")).sort();
 
@@ -1279,7 +1804,9 @@ export async function migrate(): Promise<void> {
       try {
         await client.query("BEGIN");
         await client.query(sql);
-        await client.query("INSERT INTO schema_migrations(name) VALUES ($1)", [file]);
+        await client.query("INSERT INTO schema_migrations(name) VALUES ($1)", [
+          file,
+        ]);
         await client.query("COMMIT");
         logger.info({ file }, "Migration applied");
       } catch (err) {
@@ -1294,7 +1821,9 @@ export async function migrate(): Promise<void> {
 }
 ```
 
-**`src/app.ts`**
+<a id="p2-b1-app"></a>
+
+**`src/app.ts`** · [↑ Hướng dẫn](#p1-b1-app)
 
 ```ts
 import cors from "cors";
@@ -1308,7 +1837,11 @@ export function createApp() {
   const app = express();
   app.disable("x-powered-by");
   app.use(helmet());
-  app.use(cors({ origin: env.CORS_ORIGIN === "*" ? true : env.CORS_ORIGIN.split(",") }));
+  app.use(
+    cors({
+      origin: env.CORS_ORIGIN === "*" ? true : env.CORS_ORIGIN.split(","),
+    }),
+  );
   app.use(express.json({ limit: "10kb" }));
 
   app.use(healthRouter);
@@ -1319,7 +1852,9 @@ export function createApp() {
 }
 ```
 
-**`src/server.ts`**
+<a id="p2-b1-server"></a>
+
+**`src/server.ts`** · [↑ Hướng dẫn](#p1-b1-server)
 
 ```ts
 import { createApp } from "./app";
@@ -1352,6 +1887,10 @@ main().catch((err) => {
   process.exit(1);
 });
 ```
+
+<a id="p2-b1-test"></a>
+
+[↑ Hướng dẫn](#p1-b1-test)
 
 <details><summary><code>tests/app.test.ts</code></summary>
 
@@ -1392,7 +1931,9 @@ describe("app", () => {
 
 Thứ tự viết: `.env.example` → `src/config/env.ts` → `src/errors.ts` → `migrations/001_users_sessions.sql` → `src/lib/password.ts` → `src/lib/crypto.ts` → `src/modules/users/users.repo.ts` → `src/modules/auth/tokens.ts` → `src/modules/auth/sessions.repo.ts` → `src/modules/auth/session.service.ts` → `src/types/express.d.ts` → `src/middleware/auth.ts` → `src/modules/auth/auth.schema.ts` → `src/modules/auth/auth.service.ts` → `src/modules/auth/auth.routes.ts` → `src/modules/me/me.service.ts` → `src/modules/me/me.routes.ts` → `src/app.ts`
 
-**`.env.example`**
+<a id="p2-b2-env-example"></a>
+
+**`.env.example`** · [↑ Hướng dẫn](#p1-b2-1)
 
 ```bash
 NODE_ENV=development
@@ -1406,15 +1947,21 @@ ACCESS_TOKEN_TTL_MINUTES=15
 REFRESH_TOKEN_TTL_DAYS=30
 ```
 
-**`src/config/env.ts`**
+<a id="p2-b2-env"></a>
+
+**`src/config/env.ts`** · [↑ Hướng dẫn](#p1-b2-1)
 
 ```ts
 import { z } from "zod";
 
 const schema = z.object({
-  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  NODE_ENV: z
+    .enum(["development", "test", "production"])
+    .default("development"),
   PORT: z.coerce.number().int().positive().default(3000),
-  LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
+  LOG_LEVEL: z
+    .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
+    .default("info"),
   CORS_ORIGIN: z.string().default("*"),
   DATABASE_URL: z.string().min(1),
   JWT_SECRET: z.string().min(32, "JWT_SECRET phải dài ít nhất 32 ký tự"),
@@ -1424,14 +1971,19 @@ const schema = z.object({
 
 const parsed = schema.safeParse(process.env);
 if (!parsed.success) {
-  console.error("Invalid environment variables:", z.prettifyError(parsed.error));
+  console.error(
+    "Invalid environment variables:",
+    z.prettifyError(parsed.error),
+  );
   process.exit(1);
 }
 
 export const env = parsed.data;
 ```
 
-**`src/errors.ts`**
+<a id="p2-b2-errors"></a>
+
+**`src/errors.ts`** · [↑ Hướng dẫn](#p1-b2-2)
 
 ```ts
 export class AppError extends Error {
@@ -1477,7 +2029,9 @@ export class ConflictError extends AppError {
 }
 ```
 
-**`migrations/001_users_sessions.sql`**
+<a id="p2-b2-001-users-sessions"></a>
+
+**`migrations/001_users_sessions.sql`** · [↑ Hướng dẫn](#p1-b2-3)
 
 ```sql
 CREATE TABLE users (
@@ -1508,7 +2062,9 @@ CREATE TABLE sessions (
 CREATE INDEX sessions_user_active ON sessions (user_id) WHERE revoked_at IS NULL;
 ```
 
-**`src/lib/password.ts`**
+<a id="p2-b2-password"></a>
+
+**`src/lib/password.ts`** · [↑ Hướng dẫn](#p1-b2-4)
 
 ```ts
 import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
@@ -1520,7 +2076,9 @@ const PARAMS = { N: 2 ** 15, r: 8, p: 1, maxmem: 64 * 1024 * 1024 };
 
 function derive(password: string, salt: Buffer): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    scrypt(password, salt, KEY_LEN, PARAMS, (err, key) => (err ? reject(err) : resolve(key)));
+    scrypt(password, salt, KEY_LEN, PARAMS, (err, key) =>
+      err ? reject(err) : resolve(key),
+    );
   });
 }
 
@@ -1531,7 +2089,10 @@ export async function hashPassword(password: string): Promise<string> {
   return `scrypt:${salt.toString("hex")}:${key.toString("hex")}`;
 }
 
-export async function verifyPassword(password: string, stored: string): Promise<boolean> {
+export async function verifyPassword(
+  password: string,
+  stored: string,
+): Promise<boolean> {
   const [scheme, saltHex, keyHex] = stored.split(":");
   if (scheme !== "scrypt" || !saltHex || !keyHex) return false;
   const expected = Buffer.from(keyHex, "hex");
@@ -1544,7 +2105,9 @@ export async function verifyPassword(password: string, stored: string): Promise<
 export const DUMMY_PASSWORD_HASH = hashPassword("dummy-password-for-timing");
 ```
 
-**`src/lib/crypto.ts`**
+<a id="p2-b2-crypto"></a>
+
+**`src/lib/crypto.ts`** · [↑ Hướng dẫn](#p1-b2-5)
 
 ```ts
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
@@ -1567,7 +2130,9 @@ export function safeEqual(a: string, b: string): boolean {
 }
 ```
 
-**`src/modules/users/users.repo.ts`**
+<a id="p2-b2-users-repo"></a>
+
+**`src/modules/users/users.repo.ts`** · [↑ Hướng dẫn](#p1-b2-6)
 
 ```ts
 import { type Db, pool } from "@/db/pool";
@@ -1602,12 +2167,21 @@ export type PublicUser = ReturnType<typeof toPublicUser>;
 
 export const usersRepo = {
   async findById(id: string, db: Db = pool): Promise<UserRow | undefined> {
-    const { rows } = await db.query<UserRow>("SELECT * FROM users WHERE id = $1", [id]);
+    const { rows } = await db.query<UserRow>(
+      "SELECT * FROM users WHERE id = $1",
+      [id],
+    );
     return rows[0];
   },
 
-  async findByEmail(email: string, db: Db = pool): Promise<UserRow | undefined> {
-    const { rows } = await db.query<UserRow>("SELECT * FROM users WHERE email = $1", [email]);
+  async findByEmail(
+    email: string,
+    db: Db = pool,
+  ): Promise<UserRow | undefined> {
+    const { rows } = await db.query<UserRow>(
+      "SELECT * FROM users WHERE email = $1",
+      [email],
+    );
     return rows[0];
   },
 
@@ -1624,7 +2198,9 @@ export const usersRepo = {
 };
 ```
 
-**`src/modules/auth/tokens.ts`**
+<a id="p2-b2-tokens"></a>
+
+**`src/modules/auth/tokens.ts`** · [↑ Hướng dẫn](#p1-b2-7)
 
 ```ts
 import jwt from "jsonwebtoken";
@@ -1660,7 +2236,8 @@ export function verifyAccessToken(token: string): AccessClaims | null {
   try {
     // Chỉ định rõ algorithms: chặn tấn công đổi "alg" trong header (vd "none").
     const p = jwt.verify(token, env.JWT_SECRET, { algorithms: ["HS256"] });
-    if (typeof p === "string" || !p.sub || typeof p.sid !== "string") return null;
+    if (typeof p === "string" || !p.sub || typeof p.sid !== "string")
+      return null;
     if (p.role !== "user" && p.role !== "admin") return null;
     return { userId: p.sub, sessionId: p.sid, role: p.role };
   } catch {
@@ -1677,15 +2254,21 @@ export function formatRefreshToken(sessionId: string, secret: string): string {
   return `${sessionId}.${secret}`;
 }
 
-export function parseRefreshToken(token: string): { sessionId: string; secret: string } | null {
+export function parseRefreshToken(
+  token: string,
+): { sessionId: string; secret: string } | null {
   const [sessionId, secret, ...rest] = token.split(".");
-  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  if (!sessionId || !secret || rest.length > 0 || !uuid.test(sessionId)) return null;
+  const uuid =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (!sessionId || !secret || rest.length > 0 || !uuid.test(sessionId))
+    return null;
   return { sessionId, secret };
 }
 ```
 
-**`src/modules/auth/sessions.repo.ts`**
+<a id="p2-b2-sessions-repo"></a>
+
+**`src/modules/auth/sessions.repo.ts`** · [↑ Hướng dẫn](#p1-b2-8)
 
 ```ts
 import { type Db, pool } from "@/db/pool";
@@ -1704,21 +2287,35 @@ export interface SessionRow {
 
 export const sessionsRepo = {
   async create(
-    input: { userId: string; tokenHash: string; userAgent?: string; ip?: string; ttlDays: number },
+    input: {
+      userId: string;
+      tokenHash: string;
+      userAgent?: string;
+      ip?: string;
+      ttlDays: number;
+    },
     db: Db = pool,
   ): Promise<SessionRow> {
     const { rows } = await db.query<SessionRow>(
       `INSERT INTO sessions (user_id, token_hash, user_agent, ip, expires_at)
        VALUES ($1, $2, $3, $4, now() + make_interval(days => $5))
        RETURNING *`,
-      [input.userId, input.tokenHash, input.userAgent ?? null, input.ip ?? null, input.ttlDays],
+      [
+        input.userId,
+        input.tokenHash,
+        input.userAgent ?? null,
+        input.ip ?? null,
+        input.ttlDays,
+      ],
     );
     return rows[0] as SessionRow;
   },
 };
 ```
 
-**`src/modules/auth/session.service.ts`**
+<a id="p2-b2-session-service"></a>
+
+**`src/modules/auth/session.service.ts`** · [↑ Hướng dẫn](#p1-b2-9)
 
 ```ts
 import { env } from "@/config/env";
@@ -1758,14 +2355,20 @@ export async function startSession(
     db,
   );
   return {
-    accessToken: signAccessToken({ userId: user.id, sessionId: session.id, role: user.role }),
+    accessToken: signAccessToken({
+      userId: user.id,
+      sessionId: session.id,
+      role: user.role,
+    }),
     refreshToken: formatRefreshToken(session.id, secret),
     expiresIn: accessTtlSeconds(),
   };
 }
 ```
 
-**`src/types/express.d.ts`**
+<a id="p2-b2-express-d"></a>
+
+**`src/types/express.d.ts`** · [↑ Hướng dẫn](#p1-b2-10)
 
 ```ts
 import type { AccessClaims } from "@/modules/auth/tokens";
@@ -1780,7 +2383,9 @@ declare global {
 }
 ```
 
-**`src/middleware/auth.ts`**
+<a id="p2-b2-auth"></a>
+
+**`src/middleware/auth.ts`** · [↑ Hướng dẫn](#p1-b2-10)
 
 ```ts
 import type { Request, RequestHandler } from "express";
@@ -1794,7 +2399,10 @@ export const requireAuth: RequestHandler = (req, _res, next) => {
   const token = header?.startsWith("Bearer ") ? header.slice(7) : undefined;
   if (!token) return next(new UnauthorizedError("Missing bearer token"));
   const claims = verifyAccessToken(token);
-  if (!claims) return next(new UnauthorizedError("Invalid or expired token", "INVALID_TOKEN"));
+  if (!claims)
+    return next(
+      new UnauthorizedError("Invalid or expired token", "INVALID_TOKEN"),
+    );
   req.auth = claims;
   next();
 };
@@ -1810,7 +2418,9 @@ export function clientInfo(req: Request): ClientInfo {
 }
 ```
 
-**`src/modules/auth/auth.schema.ts`**
+<a id="p2-b2-auth-schema"></a>
+
+**`src/modules/auth/auth.schema.ts`** · [↑ Hướng dẫn](#p1-b2-11)
 
 ```ts
 import { z } from "zod";
@@ -1836,11 +2446,17 @@ export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 ```
 
-**`src/modules/auth/auth.service.ts`**
+<a id="p2-b2-auth-service"></a>
+
+**`src/modules/auth/auth.service.ts`** · [↑ Hướng dẫn](#p1-b2-12)
 
 ```ts
 import { ConflictError, UnauthorizedError } from "@/errors";
-import { DUMMY_PASSWORD_HASH, hashPassword, verifyPassword } from "@/lib/password";
+import {
+  DUMMY_PASSWORD_HASH,
+  hashPassword,
+  verifyPassword,
+} from "@/lib/password";
 import { toPublicUser, usersRepo } from "@/modules/users/users.repo";
 import type { LoginInput, RegisterInput } from "./auth.schema";
 import { type ClientInfo, startSession } from "./session.service";
@@ -1851,8 +2467,15 @@ export class AuthService {
   async register(input: RegisterInput, client: ClientInfo) {
     const passwordHash = await hashPassword(input.password);
     try {
-      const user = await usersRepo.create({ email: input.email, passwordHash, name: input.name });
-      return { user: toPublicUser(user), tokens: await startSession(user, client) };
+      const user = await usersRepo.create({
+        email: input.email,
+        passwordHash,
+        name: input.name,
+      });
+      return {
+        user: toPublicUser(user),
+        tokens: await startSession(user, client),
+      };
     } catch (err) {
       // Dựa vào UNIQUE của DB (an toàn khi 2 request đăng ký cùng lúc), không check-rồi-insert.
       if ((err as { code?: string }).code === PG_UNIQUE_VIOLATION) {
@@ -1871,13 +2494,21 @@ export class AuthService {
     );
     // Cùng 1 lỗi cho "sai email" và "sai mật khẩu": không cho biết email nào đã đăng ký.
     if (!user || !ok)
-      throw new UnauthorizedError("Invalid email or password", "INVALID_CREDENTIALS");
-    return { user: toPublicUser(user), tokens: await startSession(user, client) };
+      throw new UnauthorizedError(
+        "Invalid email or password",
+        "INVALID_CREDENTIALS",
+      );
+    return {
+      user: toPublicUser(user),
+      tokens: await startSession(user, client),
+    };
   }
 }
 ```
 
-**`src/modules/auth/auth.routes.ts`**
+<a id="p2-b2-auth-routes"></a>
+
+**`src/modules/auth/auth.routes.ts`** · [↑ Hướng dẫn](#p1-b2-13)
 
 ```ts
 import { Router } from "express";
@@ -1889,7 +2520,11 @@ export function authRouter(service: AuthService) {
   const r = Router();
 
   r.post("/register", async (req, res) => {
-    res.status(201).json(await service.register(registerSchema.parse(req.body), clientInfo(req)));
+    res
+      .status(201)
+      .json(
+        await service.register(registerSchema.parse(req.body), clientInfo(req)),
+      );
   });
 
   r.post("/login", async (req, res) => {
@@ -1900,7 +2535,9 @@ export function authRouter(service: AuthService) {
 }
 ```
 
-**`src/modules/me/me.service.ts`**
+<a id="p2-b2-me-service"></a>
+
+**`src/modules/me/me.service.ts`** · [↑ Hướng dẫn](#p1-b2-14)
 
 ```ts
 import { NotFoundError } from "@/errors";
@@ -1916,7 +2553,9 @@ export class MeService {
 }
 ```
 
-**`src/modules/me/me.routes.ts`**
+<a id="p2-b2-me-routes"></a>
+
+**`src/modules/me/me.routes.ts`** · [↑ Hướng dẫn](#p1-b2-14)
 
 ```ts
 import { Router } from "express";
@@ -1935,7 +2574,9 @@ export function meRouter(service: MeService) {
 }
 ```
 
-**`src/app.ts`**
+<a id="p2-b2-app"></a>
+
+**`src/app.ts`** · [↑ Hướng dẫn](#p1-b2-15)
 
 ```ts
 import cors from "cors";
@@ -1953,7 +2594,11 @@ export function createApp() {
   const app = express();
   app.disable("x-powered-by");
   app.use(helmet());
-  app.use(cors({ origin: env.CORS_ORIGIN === "*" ? true : env.CORS_ORIGIN.split(",") }));
+  app.use(
+    cors({
+      origin: env.CORS_ORIGIN === "*" ? true : env.CORS_ORIGIN.split(","),
+    }),
+  );
   app.use(express.json({ limit: "10kb" }));
 
   app.use(healthRouter);
@@ -1965,6 +2610,10 @@ export function createApp() {
   return app;
 }
 ```
+
+<a id="p2-b2-test-helpers"></a>
+
+[↑ Hướng dẫn](#p1-b2-test)
 
 <details><summary><code>tests/helpers.ts</code></summary>
 
@@ -1981,7 +2630,10 @@ export async function resetDb() {
 }
 
 let seq = 0;
-export async function registerUser(app: App, overrides: Record<string, string> = {}) {
+export async function registerUser(
+  app: App,
+  overrides: Record<string, string> = {},
+) {
   seq += 1;
   const body = {
     email: `user${seq}@example.com`,
@@ -1990,7 +2642,8 @@ export async function registerUser(app: App, overrides: Record<string, string> =
     ...overrides,
   };
   const res = await request(app).post("/api/auth/register").send(body);
-  if (res.status !== 201) throw new Error(`register failed: ${JSON.stringify(res.body)}`);
+  if (res.status !== 201)
+    throw new Error(`register failed: ${JSON.stringify(res.body)}`);
   return {
     ...body,
     user: res.body.user,
@@ -2001,6 +2654,10 @@ export async function registerUser(app: App, overrides: Record<string, string> =
 ```
 
 </details>
+
+<a id="p2-b2-test-auth"></a>
+
+[↑ Hướng dẫn](#p1-b2-test)
 
 <details><summary><code>tests/auth.test.ts</code></summary>
 
@@ -2020,9 +2677,11 @@ afterAll(() => pool.end());
 
 describe("register", () => {
   it("201: trả user + cặp token, không trả password_hash", async () => {
-    const res = await request(app)
-      .post("/api/auth/register")
-      .send({ email: "An@Example.com", password: "secret-123", name: "  An  " });
+    const res = await request(app).post("/api/auth/register").send({
+      email: "An@Example.com",
+      password: "secret-123",
+      name: "  An  ",
+    });
     expect(res.status).toBe(201);
     expect(res.body.user).toMatchObject({
       email: "an@example.com",
@@ -2068,7 +2727,9 @@ describe("login", () => {
       .send({ email: u.email, password: u.password });
     expect(res.status).toBe(200);
     expect(res.body.user.id).toBe(u.user.id);
-    const { rows } = await pool.query("SELECT count(*)::int AS n FROM sessions");
+    const { rows } = await pool.query(
+      "SELECT count(*)::int AS n FROM sessions",
+    );
     expect(rows[0].n).toBe(2); // register + login
   });
 
@@ -2089,7 +2750,9 @@ describe("login", () => {
 describe("GET /api/me", () => {
   it("có token -> profile", async () => {
     const u = await registerUser(app);
-    const res = await request(app).get("/api/me").set("Authorization", u.bearer);
+    const res = await request(app)
+      .get("/api/me")
+      .set("Authorization", u.bearer);
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ id: u.user.id, email: u.email });
   });
@@ -2102,14 +2765,21 @@ describe("GET /api/me", () => {
   it("token sai chữ ký / hết hạn / alg none -> 401 INVALID_TOKEN", async () => {
     const u = await registerUser(app);
     const claims = { sid: "x", role: "user" };
-    const badSig = jwt.sign(claims, "another-secret-another-secret-12345", { subject: u.user.id });
+    const badSig = jwt.sign(claims, "another-secret-another-secret-12345", {
+      subject: u.user.id,
+    });
     const expired = jwt.sign(claims, process.env.JWT_SECRET as string, {
       subject: u.user.id,
       expiresIn: -1,
     });
-    const none = jwt.sign(claims, "", { subject: u.user.id, algorithm: "none" });
+    const none = jwt.sign(claims, "", {
+      subject: u.user.id,
+      algorithm: "none",
+    });
     for (const t of [badSig, expired, none, "rac"]) {
-      const res = await request(app).get("/api/me").set("Authorization", `Bearer ${t}`);
+      const res = await request(app)
+        .get("/api/me")
+        .set("Authorization", `Bearer ${t}`);
       expect(res.status).toBe(401);
       expect(res.body.error.code).toBe("INVALID_TOKEN");
     }
@@ -2118,7 +2788,9 @@ describe("GET /api/me", () => {
   it("user đã bị xoá -> 404", async () => {
     const u = await registerUser(app);
     await pool.query("DELETE FROM users");
-    const res = await request(app).get("/api/me").set("Authorization", u.bearer);
+    const res = await request(app)
+      .get("/api/me")
+      .set("Authorization", u.bearer);
     expect(res.status).toBe(404);
   });
 });
@@ -2132,7 +2804,9 @@ describe("GET /api/me", () => {
 
 Thứ tự viết: `src/modules/auth/sessions.repo.ts` → `src/modules/auth/session.service.ts` → `src/modules/auth/auth.schema.ts` → `src/modules/auth/auth.routes.ts` → `src/modules/me/me.service.ts` → `src/modules/me/me.routes.ts`
 
-**`src/modules/auth/sessions.repo.ts`**
+<a id="p2-b3-sessions-repo"></a>
+
+**`src/modules/auth/sessions.repo.ts`** · [↑ Hướng dẫn](#p1-b3-1)
 
 ```ts
 import { type Db, pool } from "@/db/pool";
@@ -2152,20 +2826,35 @@ export interface SessionRow {
 
 export const sessionsRepo = {
   async create(
-    input: { userId: string; tokenHash: string; userAgent?: string; ip?: string; ttlDays: number },
+    input: {
+      userId: string;
+      tokenHash: string;
+      userAgent?: string;
+      ip?: string;
+      ttlDays: number;
+    },
     db: Db = pool,
   ): Promise<SessionRow> {
     const { rows } = await db.query<SessionRow>(
       `INSERT INTO sessions (user_id, token_hash, user_agent, ip, expires_at)
        VALUES ($1, $2, $3, $4, now() + make_interval(days => $5))
        RETURNING *`,
-      [input.userId, input.tokenHash, input.userAgent ?? null, input.ip ?? null, input.ttlDays],
+      [
+        input.userId,
+        input.tokenHash,
+        input.userAgent ?? null,
+        input.ip ?? null,
+        input.ttlDays,
+      ],
     );
     return rows[0] as SessionRow;
   },
 
   async findById(id: string): Promise<SessionRow | undefined> {
-    const { rows } = await pool.query<SessionRow>("SELECT * FROM sessions WHERE id = $1", [id]);
+    const { rows } = await pool.query<SessionRow>(
+      "SELECT * FROM sessions WHERE id = $1",
+      [id],
+    );
     return rows[0];
   },
 
@@ -2205,7 +2894,11 @@ export const sessionsRepo = {
   },
 
   /** Thu hồi mọi phiên của user, trừ `exceptId` (thường là thiết bị đang dùng). */
-  async revokeAllForUser(userId: string, exceptId?: string, db: Db = pool): Promise<number> {
+  async revokeAllForUser(
+    userId: string,
+    exceptId?: string,
+    db: Db = pool,
+  ): Promise<number> {
     const { rowCount } = await db.query(
       `UPDATE sessions SET revoked_at = now()
         WHERE user_id = $1 AND revoked_at IS NULL AND ($2::uuid IS NULL OR id <> $2)`,
@@ -2226,7 +2919,9 @@ export const sessionsRepo = {
 };
 ```
 
-**`src/modules/auth/session.service.ts`**
+<a id="p2-b3-session-service"></a>
+
+**`src/modules/auth/session.service.ts`** · [↑ Hướng dẫn](#p1-b3-2)
 
 ```ts
 import { env } from "@/config/env";
@@ -2252,7 +2947,10 @@ export interface ClientInfo {
 }
 
 const invalidRefresh = () =>
-  new UnauthorizedError("Invalid or expired refresh token", "INVALID_REFRESH_TOKEN");
+  new UnauthorizedError(
+    "Invalid or expired refresh token",
+    "INVALID_REFRESH_TOKEN",
+  );
 
 /** Tạo 1 phiên mới (1 thiết bị) cho user và cấp cặp token. */
 export async function startSession(
@@ -2272,7 +2970,11 @@ export async function startSession(
     db,
   );
   return {
-    accessToken: signAccessToken({ userId: user.id, sessionId: session.id, role: user.role }),
+    accessToken: signAccessToken({
+      userId: user.id,
+      sessionId: session.id,
+      role: user.role,
+    }),
     refreshToken: formatRefreshToken(session.id, secret),
     expiresIn: accessTtlSeconds(),
   };
@@ -2282,7 +2984,10 @@ export async function startSession(
  * Đổi refresh token cũ lấy cặp token mới (xoay vòng). Token cũ hết dùng được ngay.
  * Token cũ bị dùng lại = có người khác đang giữ nó -> thu hồi luôn cả phiên.
  */
-export async function refreshSession(refreshToken: string, client: ClientInfo): Promise<Tokens> {
+export async function refreshSession(
+  refreshToken: string,
+  client: ClientInfo,
+): Promise<Tokens> {
   const parsed = parseRefreshToken(refreshToken);
   if (!parsed) throw invalidRefresh();
 
@@ -2297,7 +3002,8 @@ export async function refreshSession(refreshToken: string, client: ClientInfo): 
 
   if (!rotated) {
     const session = await sessionsRepo.findById(parsed.sessionId);
-    const alive = session && !session.revoked_at && session.expires_at > new Date();
+    const alive =
+      session && !session.revoked_at && session.expires_at > new Date();
     if (alive) {
       // Phiên còn sống nhưng hash không khớp: token này đã được xoay trước đó -> bị dùng lại.
       await sessionsRepo.revoke(session.id);
@@ -2305,7 +3011,10 @@ export async function refreshSession(refreshToken: string, client: ClientInfo): 
         { sessionId: session.id, userId: session.user_id },
         "Refresh token reuse detected",
       );
-      throw new UnauthorizedError("Refresh token reuse detected", "REFRESH_TOKEN_REUSED");
+      throw new UnauthorizedError(
+        "Refresh token reuse detected",
+        "REFRESH_TOKEN_REUSED",
+      );
     }
     throw invalidRefresh();
   }
@@ -2333,7 +3042,9 @@ export async function endSession(refreshToken: string): Promise<void> {
 }
 ```
 
-**`src/modules/auth/auth.schema.ts`**
+<a id="p2-b3-auth-schema"></a>
+
+**`src/modules/auth/auth.schema.ts`** · [↑ Hướng dẫn](#p1-b3-3)
 
 ```ts
 import { z } from "zod";
@@ -2363,7 +3074,9 @@ export type RegisterInput = z.infer<typeof registerSchema>;
 export type LoginInput = z.infer<typeof loginSchema>;
 ```
 
-**`src/modules/auth/auth.routes.ts`**
+<a id="p2-b3-auth-routes"></a>
+
+**`src/modules/auth/auth.routes.ts`** · [↑ Hướng dẫn](#p1-b3-3)
 
 ```ts
 import { Router } from "express";
@@ -2376,7 +3089,11 @@ export function authRouter(service: AuthService) {
   const r = Router();
 
   r.post("/register", async (req, res) => {
-    res.status(201).json(await service.register(registerSchema.parse(req.body), clientInfo(req)));
+    res
+      .status(201)
+      .json(
+        await service.register(registerSchema.parse(req.body), clientInfo(req)),
+      );
   });
 
   r.post("/login", async (req, res) => {
@@ -2398,7 +3115,9 @@ export function authRouter(service: AuthService) {
 }
 ```
 
-**`src/modules/me/me.service.ts`**
+<a id="p2-b3-me-service"></a>
+
+**`src/modules/me/me.service.ts`** · [↑ Hướng dẫn](#p1-b3-4)
 
 ```ts
 import { NotFoundError } from "@/errors";
@@ -2433,12 +3152,16 @@ export class MeService {
   }
 
   async revokeOtherSessions(userId: string, currentSessionId: string) {
-    return { revoked: await sessionsRepo.revokeAllForUser(userId, currentSessionId) };
+    return {
+      revoked: await sessionsRepo.revokeAllForUser(userId, currentSessionId),
+    };
   }
 }
 ```
 
-**`src/modules/me/me.routes.ts`**
+<a id="p2-b3-me-routes"></a>
+
+**`src/modules/me/me.routes.ts`** · [↑ Hướng dẫn](#p1-b3-4)
 
 ```ts
 import { Router } from "express";
@@ -2468,13 +3191,20 @@ export function meRouter(service: MeService) {
   });
 
   r.delete("/sessions/:id", async (req, res) => {
-    await service.revokeSession(currentAuth(req).userId, idParam.parse(req.params).id);
+    await service.revokeSession(
+      currentAuth(req).userId,
+      idParam.parse(req.params).id,
+    );
     res.status(204).end();
   });
 
   return r;
 }
 ```
+
+<a id="p2-b3-test-sessions"></a>
+
+[↑ Hướng dẫn](#p1-b3-test)
 
 <details><summary><code>tests/sessions.test.ts</code></summary>
 
@@ -2501,7 +3231,9 @@ describe("refresh (xoay vòng)", () => {
     expect(res.status).toBe(200);
     expect(res.body.tokens.refreshToken).not.toBe(u.tokens.refreshToken);
     // cùng 1 phiên (cùng thiết bị), chỉ đổi secret
-    expect(res.body.tokens.refreshToken.split(".")[0]).toBe(u.tokens.refreshToken.split(".")[0]);
+    expect(res.body.tokens.refreshToken.split(".")[0]).toBe(
+      u.tokens.refreshToken.split(".")[0],
+    );
     const me = await request(app)
       .get("/api/me")
       .set("Authorization", `Bearer ${res.body.tokens.accessToken}`);
@@ -2529,14 +3261,20 @@ describe("refresh (xoay vòng)", () => {
 
   it("phiên hết hạn -> 401 INVALID_REFRESH_TOKEN", async () => {
     const u = await registerUser(app);
-    await pool.query("UPDATE sessions SET expires_at = now() - interval '1 second'");
+    await pool.query(
+      "UPDATE sessions SET expires_at = now() - interval '1 second'",
+    );
     const res = await refresh(u.tokens.refreshToken);
     expect(res.status).toBe(401);
     expect(res.body.error.code).toBe("INVALID_REFRESH_TOKEN");
   });
 
   it("token rác -> 401", async () => {
-    for (const t of ["abc", "not-a-uuid.secret", "00000000-0000-0000-0000-000000000000.x"]) {
+    for (const t of [
+      "abc",
+      "not-a-uuid.secret",
+      "00000000-0000-0000-0000-000000000000.x",
+    ]) {
       expect((await refresh(t)).status).toBe(401);
     }
   });
@@ -2546,7 +3284,10 @@ describe("refresh (xoay vòng)", () => {
     await pool.query("UPDATE users SET role = 'admin'");
     const res = await refresh(u.tokens.refreshToken);
     const payload = JSON.parse(
-      Buffer.from(res.body.tokens.accessToken.split(".")[1], "base64url").toString(),
+      Buffer.from(
+        res.body.tokens.accessToken.split(".")[1],
+        "base64url",
+      ).toString(),
     );
     expect(payload.role).toBe("admin");
   });
@@ -2563,7 +3304,9 @@ describe("logout", () => {
   });
 
   it("token rác vẫn 204 (idempotent)", async () => {
-    const res = await request(app).post("/api/auth/logout").send({ refreshToken: "rac" });
+    const res = await request(app)
+      .post("/api/auth/logout")
+      .send({ refreshToken: "rac" });
     expect(res.status).toBe(204);
   });
 });
@@ -2575,10 +3318,16 @@ describe("quản lý thiết bị", () => {
       .post("/api/auth/login")
       .set("User-Agent", "iPhone")
       .send({ email: u.email, password: u.password });
-    const res = await request(app).get("/api/me/sessions").set("Authorization", u.bearer);
+    const res = await request(app)
+      .get("/api/me/sessions")
+      .set("Authorization", u.bearer);
     expect(res.body.items).toHaveLength(2);
-    expect(res.body.items.filter((s: { current: boolean }) => s.current)).toHaveLength(1);
-    expect(res.body.items.map((s: { userAgent: string }) => s.userAgent)).toContain("iPhone");
+    expect(
+      res.body.items.filter((s: { current: boolean }) => s.current),
+    ).toHaveLength(1);
+    expect(
+      res.body.items.map((s: { userAgent: string }) => s.userAgent),
+    ).toContain("iPhone");
   });
 
   it("thu hồi 1 thiết bị -> refresh token của thiết bị đó chết", async () => {
@@ -2587,7 +3336,9 @@ describe("quản lý thiết bị", () => {
       .post("/api/auth/login")
       .send({ email: u.email, password: u.password });
     const sid = phone.body.tokens.refreshToken.split(".")[0];
-    const res = await request(app).delete(`/api/me/sessions/${sid}`).set("Authorization", u.bearer);
+    const res = await request(app)
+      .delete(`/api/me/sessions/${sid}`)
+      .set("Authorization", u.bearer);
     expect(res.status).toBe(204);
     expect((await refresh(phone.body.tokens.refreshToken)).status).toBe(401);
     expect((await refresh(u.tokens.refreshToken)).status).toBe(200);
@@ -2597,7 +3348,9 @@ describe("quản lý thiết bị", () => {
     const a = await registerUser(app);
     const b = await registerUser(app);
     const sid = b.tokens.refreshToken.split(".")[0];
-    const res = await request(app).delete(`/api/me/sessions/${sid}`).set("Authorization", a.bearer);
+    const res = await request(app)
+      .delete(`/api/me/sessions/${sid}`)
+      .set("Authorization", a.bearer);
     expect(res.status).toBe(404);
     expect((await refresh(b.tokens.refreshToken)).status).toBe(200);
   });
@@ -2607,7 +3360,9 @@ describe("quản lý thiết bị", () => {
     const other = await request(app)
       .post("/api/auth/login")
       .send({ email: u.email, password: u.password });
-    const res = await request(app).delete("/api/me/sessions").set("Authorization", u.bearer);
+    const res = await request(app)
+      .delete("/api/me/sessions")
+      .set("Authorization", u.bearer);
     expect(res.body).toEqual({ revoked: 1 });
     expect((await refresh(other.body.tokens.refreshToken)).status).toBe(401);
     expect((await refresh(u.tokens.refreshToken)).status).toBe(200);
@@ -2623,7 +3378,9 @@ describe("quản lý thiết bị", () => {
 
 Thứ tự viết: `src/modules/users/users.repo.ts` → `src/modules/me/me.schema.ts` → `src/modules/me/me.service.ts` → `src/modules/me/me.routes.ts`
 
-**`src/modules/users/users.repo.ts`**
+<a id="p2-b4-users-repo"></a>
+
+**`src/modules/users/users.repo.ts`** · [↑ Hướng dẫn](#p1-b4-1)
 
 ```ts
 import { type Db, pool } from "@/db/pool";
@@ -2658,12 +3415,21 @@ export type PublicUser = ReturnType<typeof toPublicUser>;
 
 export const usersRepo = {
   async findById(id: string, db: Db = pool): Promise<UserRow | undefined> {
-    const { rows } = await db.query<UserRow>("SELECT * FROM users WHERE id = $1", [id]);
+    const { rows } = await db.query<UserRow>(
+      "SELECT * FROM users WHERE id = $1",
+      [id],
+    );
     return rows[0];
   },
 
-  async findByEmail(email: string, db: Db = pool): Promise<UserRow | undefined> {
-    const { rows } = await db.query<UserRow>("SELECT * FROM users WHERE email = $1", [email]);
+  async findByEmail(
+    email: string,
+    db: Db = pool,
+  ): Promise<UserRow | undefined> {
+    const { rows } = await db.query<UserRow>(
+      "SELECT * FROM users WHERE email = $1",
+      [email],
+    );
     return rows[0];
   },
 
@@ -2690,16 +3456,25 @@ export const usersRepo = {
               updated_at = now()
         WHERE id = $1
        RETURNING *`,
-      [id, input.name ?? null, input.avatarUrl !== undefined, input.avatarUrl ?? null],
+      [
+        id,
+        input.name ?? null,
+        input.avatarUrl !== undefined,
+        input.avatarUrl ?? null,
+      ],
     );
     return rows[0];
   },
 
-  async updatePassword(id: string, passwordHash: string, db: Db = pool): Promise<void> {
-    await db.query("UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1", [
-      id,
-      passwordHash,
-    ]);
+  async updatePassword(
+    id: string,
+    passwordHash: string,
+    db: Db = pool,
+  ): Promise<void> {
+    await db.query(
+      "UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1",
+      [id, passwordHash],
+    );
   },
 
   /** Xoá hẳn. sessions (và các bảng con sau này) tự xoá theo nhờ ON DELETE CASCADE. */
@@ -2709,7 +3484,9 @@ export const usersRepo = {
 };
 ```
 
-**`src/modules/me/me.schema.ts`**
+<a id="p2-b4-me-schema"></a>
+
+**`src/modules/me/me.schema.ts`** · [↑ Hướng dẫn](#p1-b4-2)
 
 ```ts
 import { z } from "zod";
@@ -2748,15 +3525,25 @@ export type ChangePasswordInput = z.infer<typeof changePasswordSchema>;
 export type DeleteAccountInput = z.infer<typeof deleteAccountSchema>;
 ```
 
-**`src/modules/me/me.service.ts`**
+<a id="p2-b4-me-service"></a>
+
+**`src/modules/me/me.service.ts`** · [↑ Hướng dẫn](#p1-b4-3)
 
 ```ts
 import { withTransaction } from "@/db/pool";
 import { NotFoundError, UnauthorizedError } from "@/errors";
 import { hashPassword, verifyPassword } from "@/lib/password";
 import { sessionsRepo } from "@/modules/auth/sessions.repo";
-import { toPublicUser, type UserRow, usersRepo } from "@/modules/users/users.repo";
-import type { ChangePasswordInput, DeleteAccountInput, UpdateProfileInput } from "./me.schema";
+import {
+  toPublicUser,
+  type UserRow,
+  usersRepo,
+} from "@/modules/users/users.repo";
+import type {
+  ChangePasswordInput,
+  DeleteAccountInput,
+  UpdateProfileInput,
+} from "./me.schema";
 
 export class MeService {
   private async getUser(userId: string): Promise<UserRow> {
@@ -2777,10 +3564,17 @@ export class MeService {
   }
 
   /** Đổi mật khẩu rồi đăng xuất mọi thiết bị khác (phòng trường hợp mật khẩu cũ đã lộ). */
-  async changePassword(userId: string, currentSessionId: string, input: ChangePasswordInput) {
+  async changePassword(
+    userId: string,
+    currentSessionId: string,
+    input: ChangePasswordInput,
+  ) {
     const user = await this.getUser(userId);
     if (!(await verifyPassword(input.currentPassword, user.password_hash))) {
-      throw new UnauthorizedError("Current password is incorrect", "WRONG_PASSWORD");
+      throw new UnauthorizedError(
+        "Current password is incorrect",
+        "WRONG_PASSWORD",
+      );
     }
     const hash = await hashPassword(input.newPassword);
     await withTransaction(async (tx) => {
@@ -2818,18 +3612,26 @@ export class MeService {
   }
 
   async revokeOtherSessions(userId: string, currentSessionId: string) {
-    return { revoked: await sessionsRepo.revokeAllForUser(userId, currentSessionId) };
+    return {
+      revoked: await sessionsRepo.revokeAllForUser(userId, currentSessionId),
+    };
   }
 }
 ```
 
-**`src/modules/me/me.routes.ts`**
+<a id="p2-b4-me-routes"></a>
+
+**`src/modules/me/me.routes.ts`** · [↑ Hướng dẫn](#p1-b4-4)
 
 ```ts
 import { Router } from "express";
 import { z } from "zod";
 import { currentAuth, requireAuth } from "@/middleware/auth";
-import { changePasswordSchema, deleteAccountSchema, updateProfileSchema } from "./me.schema";
+import {
+  changePasswordSchema,
+  deleteAccountSchema,
+  updateProfileSchema,
+} from "./me.schema";
 import type { MeService } from "./me.service";
 
 const idParam = z.object({ id: z.uuid() });
@@ -2848,13 +3650,20 @@ export function meRouter(service: MeService) {
   });
 
   r.delete("/", async (req, res) => {
-    await service.deleteAccount(currentAuth(req).userId, deleteAccountSchema.parse(req.body));
+    await service.deleteAccount(
+      currentAuth(req).userId,
+      deleteAccountSchema.parse(req.body),
+    );
     res.status(204).end();
   });
 
   r.put("/password", async (req, res) => {
     const { userId, sessionId } = currentAuth(req);
-    await service.changePassword(userId, sessionId, changePasswordSchema.parse(req.body));
+    await service.changePassword(
+      userId,
+      sessionId,
+      changePasswordSchema.parse(req.body),
+    );
     res.status(204).end();
   });
 
@@ -2870,13 +3679,20 @@ export function meRouter(service: MeService) {
   });
 
   r.delete("/sessions/:id", async (req, res) => {
-    await service.revokeSession(currentAuth(req).userId, idParam.parse(req.params).id);
+    await service.revokeSession(
+      currentAuth(req).userId,
+      idParam.parse(req.params).id,
+    );
     res.status(204).end();
   });
 
   return r;
 }
 ```
+
+<a id="p2-b4-test-profile"></a>
+
+[↑ Hướng dẫn](#p1-b4-test)
 
 <details><summary><code>tests/profile.test.ts</code></summary>
 
@@ -2904,7 +3720,10 @@ describe("PATCH /api/me", () => {
       .set("Authorization", u.bearer)
       .send({ name: "Bình", avatarUrl: "https://cdn.example.com/a.png" });
     expect(res.status).toBe(200);
-    expect(res.body).toMatchObject({ name: "Bình", avatarUrl: "https://cdn.example.com/a.png" });
+    expect(res.body).toMatchObject({
+      name: "Bình",
+      avatarUrl: "https://cdn.example.com/a.png",
+    });
   });
 
   it("chỉ gửi 1 field thì field kia giữ nguyên; avatarUrl null = xoá", async () => {
@@ -2923,7 +3742,10 @@ describe("PATCH /api/me", () => {
   it("body rỗng hoặc avatar javascript: -> 422", async () => {
     const u = await registerUser(app);
     for (const body of [{}, { avatarUrl: "javascript:alert(1)" }]) {
-      const res = await request(app).patch("/api/me").set("Authorization", u.bearer).send(body);
+      const res = await request(app)
+        .patch("/api/me")
+        .set("Authorization", u.bearer)
+        .send(body);
       expect(res.status).toBe(422);
     }
   });
@@ -2991,7 +3813,9 @@ describe("DELETE /api/me", () => {
       .set("Authorization", u.bearer)
       .send({ password: "wrong-pass" });
     expect(res.status).toBe(401);
-    expect((await request(app).get("/api/me").set("Authorization", u.bearer)).status).toBe(200);
+    expect(
+      (await request(app).get("/api/me").set("Authorization", u.bearer)).status,
+    ).toBe(200);
   });
 });
 ```
@@ -3004,7 +3828,9 @@ describe("DELETE /api/me", () => {
 
 Thứ tự viết: `.env.example` → `src/config/env.ts` → `src/errors.ts` → `migrations/002_user_tokens.sql` → `src/lib/mailer.ts` → `src/modules/auth/emails.ts` → `src/modules/auth/user-tokens.repo.ts` → `src/modules/users/users.repo.ts` → `src/modules/auth/auth.schema.ts` → `src/modules/auth/auth.service.ts` → `src/modules/auth/auth.routes.ts` → `src/app.ts`
 
-**`.env.example`**
+<a id="p2-b5-env-example"></a>
+
+**`.env.example`** · [↑ Hướng dẫn](#p1-b5-1)
 
 ```bash
 NODE_ENV=development
@@ -3027,7 +3853,9 @@ SMTP_PASS=
 MAIL_FROM="Aihay <no-reply@aihay.local>"
 ```
 
-**`src/config/env.ts`**
+<a id="p2-b5-env"></a>
+
+**`src/config/env.ts`** · [↑ Hướng dẫn](#p1-b5-1)
 
 ```ts
 import { z } from "zod";
@@ -3036,9 +3864,13 @@ import { z } from "zod";
 const bool = z.enum(["true", "false"]).transform((v) => v === "true");
 
 const schema = z.object({
-  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  NODE_ENV: z
+    .enum(["development", "test", "production"])
+    .default("development"),
   PORT: z.coerce.number().int().positive().default(3000),
-  LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
+  LOG_LEVEL: z
+    .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
+    .default("info"),
   CORS_ORIGIN: z.string().default("*"),
   DATABASE_URL: z.string().min(1),
   JWT_SECRET: z.string().min(32, "JWT_SECRET phải dài ít nhất 32 ký tự"),
@@ -3055,14 +3887,19 @@ const schema = z.object({
 
 const parsed = schema.safeParse(process.env);
 if (!parsed.success) {
-  console.error("Invalid environment variables:", z.prettifyError(parsed.error));
+  console.error(
+    "Invalid environment variables:",
+    z.prettifyError(parsed.error),
+  );
   process.exit(1);
 }
 
 export const env = parsed.data;
 ```
 
-**`src/errors.ts`**
+<a id="p2-b5-errors"></a>
+
+**`src/errors.ts`** · [↑ Hướng dẫn](#p1-b5-errors)
 
 ```ts
 export class AppError extends Error {
@@ -3114,7 +3951,9 @@ export class TooManyRequestsError extends AppError {
 }
 ```
 
-**`migrations/002_user_tokens.sql`**
+<a id="p2-b5-002-user-tokens"></a>
+
+**`migrations/002_user_tokens.sql`** · [↑ Hướng dẫn](#p1-b5-2)
 
 ```sql
 -- Token 1 lần dùng gửi qua email: xác minh email, đặt lại mật khẩu.
@@ -3131,7 +3970,9 @@ CREATE TABLE user_tokens (
 CREATE INDEX user_tokens_user ON user_tokens (user_id, purpose);
 ```
 
-**`src/lib/mailer.ts`**
+<a id="p2-b5-mailer"></a>
+
+**`src/lib/mailer.ts`** · [↑ Hướng dẫn](#p1-b5-3)
 
 ```ts
 import nodemailer from "nodemailer";
@@ -3155,7 +3996,9 @@ export class SmtpMailer implements Mailer {
     host: env.SMTP_HOST,
     port: env.SMTP_PORT,
     secure: env.SMTP_SECURE,
-    auth: env.SMTP_USER ? { user: env.SMTP_USER, pass: env.SMTP_PASS } : undefined,
+    auth: env.SMTP_USER
+      ? { user: env.SMTP_USER, pass: env.SMTP_PASS }
+      : undefined,
     connectionTimeout: 10_000,
   });
 
@@ -3165,15 +4008,22 @@ export class SmtpMailer implements Mailer {
 }
 ```
 
-**`src/modules/auth/emails.ts`**
+<a id="p2-b5-emails"></a>
+
+**`src/modules/auth/emails.ts`** · [↑ Hướng dẫn](#p1-b5-4)
 
 ```ts
 import { env } from "@/config/env";
 import type { MailMessage } from "@/lib/mailer";
 
-const link = (path: string, token: string) => `${env.APP_URL}${path}?token=${token}`;
+const link = (path: string, token: string) =>
+  `${env.APP_URL}${path}?token=${token}`;
 
-export function verifyEmailMessage(to: string, name: string, token: string): MailMessage {
+export function verifyEmailMessage(
+  to: string,
+  name: string,
+  token: string,
+): MailMessage {
   const url = link("/verify-email", token);
   return {
     to,
@@ -3182,7 +4032,11 @@ export function verifyEmailMessage(to: string, name: string, token: string): Mai
   };
 }
 
-export function resetPasswordMessage(to: string, name: string, token: string): MailMessage {
+export function resetPasswordMessage(
+  to: string,
+  name: string,
+  token: string,
+): MailMessage {
   const url = link("/reset-password", token);
   return {
     to,
@@ -3192,7 +4046,9 @@ export function resetPasswordMessage(to: string, name: string, token: string): M
 }
 ```
 
-**`src/modules/auth/user-tokens.repo.ts`**
+<a id="p2-b5-user-tokens-repo"></a>
+
+**`src/modules/auth/user-tokens.repo.ts`** · [↑ Hướng dẫn](#p1-b5-5)
 
 ```ts
 import { type Db, pool } from "@/db/pool";
@@ -3201,7 +4057,12 @@ export type TokenPurpose = "verify_email" | "reset_password";
 
 export const userTokensRepo = {
   async create(
-    input: { userId: string; purpose: TokenPurpose; tokenHash: string; ttlMinutes: number },
+    input: {
+      userId: string;
+      purpose: TokenPurpose;
+      tokenHash: string;
+      ttlMinutes: number;
+    },
     db: Db = pool,
   ): Promise<void> {
     await db.query(
@@ -3230,7 +4091,11 @@ export const userTokensRepo = {
   },
 
   /** Huỷ mọi token chưa dùng của user (vd: gửi link mới thì link cũ hết hiệu lực). */
-  async invalidateAll(userId: string, purpose: TokenPurpose, db: Db = pool): Promise<void> {
+  async invalidateAll(
+    userId: string,
+    purpose: TokenPurpose,
+    db: Db = pool,
+  ): Promise<void> {
     await db.query(
       "UPDATE user_tokens SET used_at = now() WHERE user_id = $1 AND purpose = $2 AND used_at IS NULL",
       [userId, purpose],
@@ -3238,7 +4103,10 @@ export const userTokensRepo = {
   },
 
   /** Lần tạo token gần nhất, để chặn bấm "gửi lại" liên tục. */
-  async lastCreatedAt(userId: string, purpose: TokenPurpose): Promise<Date | undefined> {
+  async lastCreatedAt(
+    userId: string,
+    purpose: TokenPurpose,
+  ): Promise<Date | undefined> {
     const { rows } = await pool.query<{ created_at: Date }>(
       `SELECT created_at FROM user_tokens WHERE user_id = $1 AND purpose = $2
         ORDER BY created_at DESC LIMIT 1`,
@@ -3249,7 +4117,9 @@ export const userTokensRepo = {
 };
 ```
 
-**`src/modules/users/users.repo.ts`**
+<a id="p2-b5-users-repo"></a>
+
+**`src/modules/users/users.repo.ts`** · [↑ Hướng dẫn](#p1-b5-users-repo)
 
 ```ts
 import { type Db, pool } from "@/db/pool";
@@ -3284,12 +4154,21 @@ export type PublicUser = ReturnType<typeof toPublicUser>;
 
 export const usersRepo = {
   async findById(id: string, db: Db = pool): Promise<UserRow | undefined> {
-    const { rows } = await db.query<UserRow>("SELECT * FROM users WHERE id = $1", [id]);
+    const { rows } = await db.query<UserRow>(
+      "SELECT * FROM users WHERE id = $1",
+      [id],
+    );
     return rows[0];
   },
 
-  async findByEmail(email: string, db: Db = pool): Promise<UserRow | undefined> {
-    const { rows } = await db.query<UserRow>("SELECT * FROM users WHERE email = $1", [email]);
+  async findByEmail(
+    email: string,
+    db: Db = pool,
+  ): Promise<UserRow | undefined> {
+    const { rows } = await db.query<UserRow>(
+      "SELECT * FROM users WHERE email = $1",
+      [email],
+    );
     return rows[0];
   },
 
@@ -3316,16 +4195,25 @@ export const usersRepo = {
               updated_at = now()
         WHERE id = $1
        RETURNING *`,
-      [id, input.name ?? null, input.avatarUrl !== undefined, input.avatarUrl ?? null],
+      [
+        id,
+        input.name ?? null,
+        input.avatarUrl !== undefined,
+        input.avatarUrl ?? null,
+      ],
     );
     return rows[0];
   },
 
-  async updatePassword(id: string, passwordHash: string, db: Db = pool): Promise<void> {
-    await db.query("UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1", [
-      id,
-      passwordHash,
-    ]);
+  async updatePassword(
+    id: string,
+    passwordHash: string,
+    db: Db = pool,
+  ): Promise<void> {
+    await db.query(
+      "UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1",
+      [id, passwordHash],
+    );
   },
 
   /** Gọi nhiều lần không sao: đã xác minh rồi thì giữ nguyên thời điểm cũ. */
@@ -3343,7 +4231,9 @@ export const usersRepo = {
 };
 ```
 
-**`src/modules/auth/auth.schema.ts`**
+<a id="p2-b5-auth-schema"></a>
+
+**`src/modules/auth/auth.schema.ts`** · [↑ Hướng dẫn](#p1-b5-6)
 
 ```ts
 import { z } from "zod";
@@ -3384,17 +4274,36 @@ export type LoginInput = z.infer<typeof loginSchema>;
 export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 ```
 
-**`src/modules/auth/auth.service.ts`**
+<a id="p2-b5-auth-service"></a>
+
+**`src/modules/auth/auth.service.ts`** · [↑ Hướng dẫn](#p1-b5-7)
 
 ```ts
 import { logger } from "@/config/logger";
 import { withTransaction } from "@/db/pool";
-import { BadRequestError, ConflictError, TooManyRequestsError, UnauthorizedError } from "@/errors";
+import {
+  BadRequestError,
+  ConflictError,
+  TooManyRequestsError,
+  UnauthorizedError,
+} from "@/errors";
 import { randomToken, sha256 } from "@/lib/crypto";
 import type { Mailer, MailMessage } from "@/lib/mailer";
-import { DUMMY_PASSWORD_HASH, hashPassword, verifyPassword } from "@/lib/password";
-import { toPublicUser, type UserRow, usersRepo } from "@/modules/users/users.repo";
-import type { LoginInput, RegisterInput, ResetPasswordInput } from "./auth.schema";
+import {
+  DUMMY_PASSWORD_HASH,
+  hashPassword,
+  verifyPassword,
+} from "@/lib/password";
+import {
+  toPublicUser,
+  type UserRow,
+  usersRepo,
+} from "@/modules/users/users.repo";
+import type {
+  LoginInput,
+  RegisterInput,
+  ResetPasswordInput,
+} from "./auth.schema";
 import { resetPasswordMessage, verifyEmailMessage } from "./emails";
 import { type ClientInfo, startSession } from "./session.service";
 import { sessionsRepo } from "./sessions.repo";
@@ -3416,7 +4325,11 @@ export class AuthService {
     const passwordHash = await hashPassword(input.password);
     let user: UserRow;
     try {
-      user = await usersRepo.create({ email: input.email, passwordHash, name: input.name });
+      user = await usersRepo.create({
+        email: input.email,
+        passwordHash,
+        name: input.name,
+      });
     } catch (err) {
       // Dựa vào UNIQUE của DB (an toàn khi 2 request đăng ký cùng lúc), không check-rồi-insert.
       if ((err as { code?: string }).code === PG_UNIQUE_VIOLATION) {
@@ -3425,7 +4338,10 @@ export class AuthService {
       throw err;
     }
     await this.sendVerification(user);
-    return { user: toPublicUser(user), tokens: await startSession(user, client) };
+    return {
+      user: toPublicUser(user),
+      tokens: await startSession(user, client),
+    };
   }
 
   async login(input: LoginInput, client: ClientInfo) {
@@ -3437,15 +4353,22 @@ export class AuthService {
     );
     // Cùng 1 lỗi cho "sai email" và "sai mật khẩu": không cho biết email nào đã đăng ký.
     if (!user || !ok)
-      throw new UnauthorizedError("Invalid email or password", "INVALID_CREDENTIALS");
-    return { user: toPublicUser(user), tokens: await startSession(user, client) };
+      throw new UnauthorizedError(
+        "Invalid email or password",
+        "INVALID_CREDENTIALS",
+      );
+    return {
+      user: toPublicUser(user),
+      tokens: await startSession(user, client),
+    };
   }
 
   // ---------- Xác minh email ----------
 
   async verifyEmail(token: string) {
     const userId = await userTokensRepo.consume(sha256(token), "verify_email");
-    if (!userId) throw new BadRequestError("Invalid or expired link", "INVALID_TOKEN");
+    if (!userId)
+      throw new BadRequestError("Invalid or expired link", "INVALID_TOKEN");
     await usersRepo.markEmailVerified(userId);
   }
 
@@ -3453,11 +4376,16 @@ export class AuthService {
     const user = await usersRepo.findById(userId);
     if (!user) throw new UnauthorizedError();
     if (user.email_verified_at) {
-      throw new BadRequestError("Email already verified", "EMAIL_ALREADY_VERIFIED");
+      throw new BadRequestError(
+        "Email already verified",
+        "EMAIL_ALREADY_VERIFIED",
+      );
     }
     const last = await userTokensRepo.lastCreatedAt(userId, "verify_email");
     if (last && Date.now() - last.getTime() < RESEND_COOLDOWN_MS) {
-      throw new TooManyRequestsError("Please wait before requesting another email");
+      throw new TooManyRequestsError(
+        "Please wait before requesting another email",
+      );
     }
     await this.sendVerification(user);
   }
@@ -3504,8 +4432,13 @@ export class AuthService {
   async resetPassword(input: ResetPasswordInput) {
     const hash = await hashPassword(input.newPassword);
     await withTransaction(async (tx) => {
-      const userId = await userTokensRepo.consume(sha256(input.token), "reset_password", tx);
-      if (!userId) throw new BadRequestError("Invalid or expired link", "INVALID_TOKEN");
+      const userId = await userTokensRepo.consume(
+        sha256(input.token),
+        "reset_password",
+        tx,
+      );
+      if (!userId)
+        throw new BadRequestError("Invalid or expired link", "INVALID_TOKEN");
       await usersRepo.updatePassword(userId, hash, tx);
       // Mở được link trong hộp thư = chứng minh sở hữu email.
       await usersRepo.markEmailVerified(userId, tx);
@@ -3527,7 +4460,9 @@ export class AuthService {
 }
 ```
 
-**`src/modules/auth/auth.routes.ts`**
+<a id="p2-b5-auth-routes"></a>
+
+**`src/modules/auth/auth.routes.ts`** · [↑ Hướng dẫn](#p1-b5-8)
 
 ```ts
 import { Router } from "express";
@@ -3547,7 +4482,11 @@ export function authRouter(service: AuthService) {
   const r = Router();
 
   r.post("/register", async (req, res) => {
-    res.status(201).json(await service.register(registerSchema.parse(req.body), clientInfo(req)));
+    res
+      .status(201)
+      .json(
+        await service.register(registerSchema.parse(req.body), clientInfo(req)),
+      );
   });
 
   r.post("/login", async (req, res) => {
@@ -3590,7 +4529,9 @@ export function authRouter(service: AuthService) {
 }
 ```
 
-**`src/app.ts`**
+<a id="p2-b5-app"></a>
+
+**`src/app.ts`** · [↑ Hướng dẫn](#p1-b5-8)
 
 ```ts
 import cors from "cors";
@@ -3618,7 +4559,11 @@ export function createApp(overrides: Partial<AppDeps> = {}) {
   const app = express();
   app.disable("x-powered-by");
   app.use(helmet());
-  app.use(cors({ origin: env.CORS_ORIGIN === "*" ? true : env.CORS_ORIGIN.split(",") }));
+  app.use(
+    cors({
+      origin: env.CORS_ORIGIN === "*" ? true : env.CORS_ORIGIN.split(","),
+    }),
+  );
   app.use(express.json({ limit: "10kb" }));
 
   app.use(healthRouter);
@@ -3630,6 +4575,10 @@ export function createApp(overrides: Partial<AppDeps> = {}) {
   return app;
 }
 ```
+
+<a id="p2-b5-test-helpers"></a>
+
+[↑ Hướng dẫn](#p1-b5-test)
 
 <details><summary><code>tests/helpers.ts</code></summary>
 
@@ -3667,7 +4616,10 @@ export async function resetDb() {
 }
 
 let seq = 0;
-export async function registerUser(app: App, overrides: Record<string, string> = {}) {
+export async function registerUser(
+  app: App,
+  overrides: Record<string, string> = {},
+) {
   seq += 1;
   const body = {
     email: `user${seq}@example.com`,
@@ -3676,7 +4628,8 @@ export async function registerUser(app: App, overrides: Record<string, string> =
     ...overrides,
   };
   const res = await request(app).post("/api/auth/register").send(body);
-  if (res.status !== 201) throw new Error(`register failed: ${JSON.stringify(res.body)}`);
+  if (res.status !== 201)
+    throw new Error(`register failed: ${JSON.stringify(res.body)}`);
   return {
     ...body,
     user: res.body.user,
@@ -3687,6 +4640,10 @@ export async function registerUser(app: App, overrides: Record<string, string> =
 ```
 
 </details>
+
+<a id="p2-b5-test-email"></a>
+
+[↑ Hướng dẫn](#p1-b5-test)
 
 <details><summary><code>tests/email.test.ts</code></summary>
 
@@ -3705,14 +4662,17 @@ beforeEach(async () => {
 });
 afterAll(() => pool.end());
 
-const verify = (token: string) => request(app).post("/api/auth/email/verify").send({ token });
+const verify = (token: string) =>
+  request(app).post("/api/auth/email/verify").send({ token });
 const login = (email: string, password: string) =>
   request(app).post("/api/auth/login").send({ email, password });
 
 describe("xác minh email", () => {
   it("đăng ký -> nhận thư có link -> verify -> emailVerified = true", async () => {
     const u = await registerUser(app);
-    expect(mailer.sent[0]?.text).toContain("http://localhost:5173/verify-email?token=");
+    expect(mailer.sent[0]?.text).toContain(
+      "http://localhost:5173/verify-email?token=",
+    );
     expect((await verify(mailer.lastToken(u.email))).status).toBe(204);
     const me = await request(app).get("/api/me").set("Authorization", u.bearer);
     expect(me.body.emailVerified).toBe(true);
@@ -3736,17 +4696,25 @@ describe("xác minh email", () => {
 
   it("token hết hạn -> 400", async () => {
     const u = await registerUser(app);
-    await pool.query("UPDATE user_tokens SET expires_at = now() - interval '1 second'");
+    await pool.query(
+      "UPDATE user_tokens SET expires_at = now() - interval '1 second'",
+    );
     expect((await verify(mailer.lastToken(u.email))).status).toBe(400);
   });
 
   it("gửi lại: link cũ chết, link mới dùng được; bấm liền -> 429", async () => {
     const u = await registerUser(app);
     const oldToken = mailer.lastToken(u.email);
-    await pool.query("UPDATE user_tokens SET created_at = now() - interval '2 minutes'");
-    const resend = await request(app).post("/api/auth/email/resend").set("Authorization", u.bearer);
+    await pool.query(
+      "UPDATE user_tokens SET created_at = now() - interval '2 minutes'",
+    );
+    const resend = await request(app)
+      .post("/api/auth/email/resend")
+      .set("Authorization", u.bearer);
     expect(resend.status).toBe(204);
-    const again = await request(app).post("/api/auth/email/resend").set("Authorization", u.bearer);
+    const again = await request(app)
+      .post("/api/auth/email/resend")
+      .set("Authorization", u.bearer);
     expect(again.status).toBe(429);
     expect((await verify(oldToken)).status).toBe(400);
     expect((await verify(mailer.lastToken(u.email))).status).toBe(204);
@@ -3755,7 +4723,9 @@ describe("xác minh email", () => {
   it("đã xác minh rồi thì không gửi lại", async () => {
     const u = await registerUser(app);
     await verify(mailer.lastToken(u.email));
-    const res = await request(app).post("/api/auth/email/resend").set("Authorization", u.bearer);
+    const res = await request(app)
+      .post("/api/auth/email/resend")
+      .set("Authorization", u.bearer);
     expect(res.body.error.code).toBe("EMAIL_ALREADY_VERIFIED");
   });
 });
@@ -3771,7 +4741,9 @@ describe("quên / đặt lại mật khẩu", () => {
 
   it("đặt lại -> login mật khẩu mới được, mọi phiên cũ bị thu hồi, email coi như đã xác minh", async () => {
     const u = await registerUser(app);
-    await request(app).post("/api/auth/password/forgot").send({ email: u.email.toUpperCase() });
+    await request(app)
+      .post("/api/auth/password/forgot")
+      .send({ email: u.email.toUpperCase() });
     const token = mailer.lastToken(u.email);
     const res = await request(app)
       .post("/api/auth/password/reset")
@@ -3789,12 +4761,18 @@ describe("quên / đặt lại mật khẩu", () => {
 
   it("link đặt lại dùng 2 lần -> lần 2 lỗi; link cũ chết khi xin link mới", async () => {
     const u = await registerUser(app);
-    await request(app).post("/api/auth/password/forgot").send({ email: u.email });
+    await request(app)
+      .post("/api/auth/password/forgot")
+      .send({ email: u.email });
     const first = mailer.lastToken(u.email);
-    await request(app).post("/api/auth/password/forgot").send({ email: u.email });
+    await request(app)
+      .post("/api/auth/password/forgot")
+      .send({ email: u.email });
     const second = mailer.lastToken(u.email);
     const reset = (token: string) =>
-      request(app).post("/api/auth/password/reset").send({ token, newPassword: "brand-new-789" });
+      request(app)
+        .post("/api/auth/password/reset")
+        .send({ token, newPassword: "brand-new-789" });
     expect((await reset(first)).status).toBe(400);
     expect((await reset(second)).status).toBe(204);
     expect((await reset(second)).status).toBe(400);
@@ -3825,7 +4803,9 @@ Các file test cũ (`auth`, `sessions`, `profile`) chỉ đổi 2 dòng: bỏ `i
 
 Thứ tự viết: `.env.example` → `src/config/env.ts` → `src/middleware/auth.ts` → `src/middleware/rate-limit.ts` → `src/modules/users/users.repo.ts` → `src/modules/admin/admin.routes.ts` → `src/modules/auth/auth.routes.ts` → `src/app.ts`
 
-**`.env.example`**
+<a id="p2-b6-env-example"></a>
+
+**`.env.example`** · [↑ Hướng dẫn](#p1-b6-1)
 
 ```bash
 NODE_ENV=development
@@ -3852,7 +4832,9 @@ SMTP_PASS=
 MAIL_FROM="Aihay <no-reply@aihay.local>"
 ```
 
-**`src/config/env.ts`**
+<a id="p2-b6-env"></a>
+
+**`src/config/env.ts`** · [↑ Hướng dẫn](#p1-b6-1)
 
 ```ts
 import { z } from "zod";
@@ -3861,9 +4843,13 @@ import { z } from "zod";
 const bool = z.enum(["true", "false"]).transform((v) => v === "true");
 
 const schema = z.object({
-  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  NODE_ENV: z
+    .enum(["development", "test", "production"])
+    .default("development"),
   PORT: z.coerce.number().int().positive().default(3000),
-  LOG_LEVEL: z.enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"]).default("info"),
+  LOG_LEVEL: z
+    .enum(["fatal", "error", "warn", "info", "debug", "trace", "silent"])
+    .default("info"),
   CORS_ORIGIN: z.string().default("*"),
   DATABASE_URL: z.string().min(1),
   JWT_SECRET: z.string().min(32, "JWT_SECRET phải dài ít nhất 32 ký tự"),
@@ -3882,14 +4868,19 @@ const schema = z.object({
 
 const parsed = schema.safeParse(process.env);
 if (!parsed.success) {
-  console.error("Invalid environment variables:", z.prettifyError(parsed.error));
+  console.error(
+    "Invalid environment variables:",
+    z.prettifyError(parsed.error),
+  );
   process.exit(1);
 }
 
 export const env = parsed.data;
 ```
 
-**`src/middleware/auth.ts`**
+<a id="p2-b6-auth"></a>
+
+**`src/middleware/auth.ts`** · [↑ Hướng dẫn](#p1-b6-2)
 
 ```ts
 import type { Request, RequestHandler } from "express";
@@ -3904,7 +4895,10 @@ export const requireAuth: RequestHandler = (req, _res, next) => {
   const token = header?.startsWith("Bearer ") ? header.slice(7) : undefined;
   if (!token) return next(new UnauthorizedError("Missing bearer token"));
   const claims = verifyAccessToken(token);
-  if (!claims) return next(new UnauthorizedError("Invalid or expired token", "INVALID_TOKEN"));
+  if (!claims)
+    return next(
+      new UnauthorizedError("Invalid or expired token", "INVALID_TOKEN"),
+    );
   req.auth = claims;
   next();
 };
@@ -3913,7 +4907,8 @@ export const requireAuth: RequestHandler = (req, _res, next) => {
 export function requireRole(...roles: Role[]): RequestHandler {
   return (req, _res, next) => {
     if (!req.auth) return next(new UnauthorizedError());
-    if (!roles.includes(req.auth.role)) return next(new ForbiddenError("Insufficient role"));
+    if (!roles.includes(req.auth.role))
+      return next(new ForbiddenError("Insufficient role"));
     next();
   };
 }
@@ -3929,7 +4924,9 @@ export function clientInfo(req: Request): ClientInfo {
 }
 ```
 
-**`src/middleware/rate-limit.ts`**
+<a id="p2-b6-rate-limit"></a>
+
+**`src/middleware/rate-limit.ts`** · [↑ Hướng dẫn](#p1-b6-3)
 
 ```ts
 import rateLimit from "express-rate-limit";
@@ -3952,7 +4949,9 @@ export function authRateLimit(max: number) {
 }
 ```
 
-**`src/modules/users/users.repo.ts`**
+<a id="p2-b6-users-repo"></a>
+
+**`src/modules/users/users.repo.ts`** · [↑ Hướng dẫn](#p1-b6-5)
 
 ```ts
 import { type Db, pool } from "@/db/pool";
@@ -3987,12 +4986,21 @@ export type PublicUser = ReturnType<typeof toPublicUser>;
 
 export const usersRepo = {
   async findById(id: string, db: Db = pool): Promise<UserRow | undefined> {
-    const { rows } = await db.query<UserRow>("SELECT * FROM users WHERE id = $1", [id]);
+    const { rows } = await db.query<UserRow>(
+      "SELECT * FROM users WHERE id = $1",
+      [id],
+    );
     return rows[0];
   },
 
-  async findByEmail(email: string, db: Db = pool): Promise<UserRow | undefined> {
-    const { rows } = await db.query<UserRow>("SELECT * FROM users WHERE email = $1", [email]);
+  async findByEmail(
+    email: string,
+    db: Db = pool,
+  ): Promise<UserRow | undefined> {
+    const { rows } = await db.query<UserRow>(
+      "SELECT * FROM users WHERE email = $1",
+      [email],
+    );
     return rows[0];
   },
 
@@ -4019,16 +5027,25 @@ export const usersRepo = {
               updated_at = now()
         WHERE id = $1
        RETURNING *`,
-      [id, input.name ?? null, input.avatarUrl !== undefined, input.avatarUrl ?? null],
+      [
+        id,
+        input.name ?? null,
+        input.avatarUrl !== undefined,
+        input.avatarUrl ?? null,
+      ],
     );
     return rows[0];
   },
 
-  async updatePassword(id: string, passwordHash: string, db: Db = pool): Promise<void> {
-    await db.query("UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1", [
-      id,
-      passwordHash,
-    ]);
+  async updatePassword(
+    id: string,
+    passwordHash: string,
+    db: Db = pool,
+  ): Promise<void> {
+    await db.query(
+      "UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1",
+      [id, passwordHash],
+    );
   },
 
   /** Gọi nhiều lần không sao: đã xác minh rồi thì giữ nguyên thời điểm cũ. */
@@ -4056,9 +5073,10 @@ export const usersRepo = {
         `SELECT * FROM users WHERE ${where} ORDER BY created_at DESC LIMIT $2 OFFSET $3`,
         [input.q ?? null, input.limit, input.offset],
       ),
-      pool.query<{ n: number }>(`SELECT count(*)::int AS n FROM users WHERE ${where}`, [
-        input.q ?? null,
-      ]),
+      pool.query<{ n: number }>(
+        `SELECT count(*)::int AS n FROM users WHERE ${where}`,
+        [input.q ?? null],
+      ),
     ]);
     return { items: items.rows, total: total.rows[0]?.n ?? 0 };
   },
@@ -4070,7 +5088,9 @@ export const usersRepo = {
 };
 ```
 
-**`src/modules/admin/admin.routes.ts`**
+<a id="p2-b6-admin-routes"></a>
+
+**`src/modules/admin/admin.routes.ts`** · [↑ Hướng dẫn](#p1-b6-6)
 
 ```ts
 import { Router } from "express";
@@ -4101,7 +5121,10 @@ export function adminRouter() {
     const { role } = roleBody.parse(req.body);
     // Chặn admin tự hạ quyền mình -> tránh hệ thống không còn admin nào.
     if (id === currentAuth(req).userId) {
-      throw new BadRequestError("Cannot change your own role", "CANNOT_CHANGE_OWN_ROLE");
+      throw new BadRequestError(
+        "Cannot change your own role",
+        "CANNOT_CHANGE_OWN_ROLE",
+      );
     }
     const user = await usersRepo.setRole(id, role);
     if (!user) throw new NotFoundError("User not found", "USER_NOT_FOUND");
@@ -4112,7 +5135,9 @@ export function adminRouter() {
 }
 ```
 
-**`src/modules/auth/auth.routes.ts`**
+<a id="p2-b6-auth-routes"></a>
+
+**`src/modules/auth/auth.routes.ts`** · [↑ Hướng dẫn](#p1-b6-4)
 
 ```ts
 import { Router } from "express";
@@ -4129,13 +5154,20 @@ import {
 import type { AuthService } from "./auth.service";
 import { endSession, refreshSession } from "./session.service";
 
-export function authRouter(service: AuthService, opts: { rateLimitMax: number }) {
+export function authRouter(
+  service: AuthService,
+  opts: { rateLimitMax: number },
+) {
   const r = Router();
   // Tạo trong hàm (không phải biến module): mỗi app có bộ đếm riêng, test không ảnh hưởng nhau.
   const limit = authRateLimit(opts.rateLimitMax);
 
   r.post("/register", limit, async (req, res) => {
-    res.status(201).json(await service.register(registerSchema.parse(req.body), clientInfo(req)));
+    res
+      .status(201)
+      .json(
+        await service.register(registerSchema.parse(req.body), clientInfo(req)),
+      );
   });
 
   r.post("/login", limit, async (req, res) => {
@@ -4178,7 +5210,9 @@ export function authRouter(service: AuthService, opts: { rateLimitMax: number })
 }
 ```
 
-**`src/app.ts`**
+<a id="p2-b6-app"></a>
+
+**`src/app.ts`** · [↑ Hướng dẫn](#p1-b6-7)
 
 ```ts
 import cors from "cors";
@@ -4211,11 +5245,18 @@ export function createApp(overrides: Partial<AppDeps> = {}) {
   // Đứng sau Caddy: req.ip phải lấy từ X-Forwarded-For, không thì mọi request cùng 1 IP.
   app.set("trust proxy", env.TRUST_PROXY);
   app.use(helmet());
-  app.use(cors({ origin: env.CORS_ORIGIN === "*" ? true : env.CORS_ORIGIN.split(",") }));
+  app.use(
+    cors({
+      origin: env.CORS_ORIGIN === "*" ? true : env.CORS_ORIGIN.split(","),
+    }),
+  );
   app.use(express.json({ limit: "10kb" }));
 
   app.use(healthRouter);
-  app.use("/api/auth", authRouter(new AuthService(deps), { rateLimitMax: deps.authRateLimitMax }));
+  app.use(
+    "/api/auth",
+    authRouter(new AuthService(deps), { rateLimitMax: deps.authRateLimitMax }),
+  );
   app.use("/api/me", meRouter(new MeService()));
   app.use("/api/admin", adminRouter());
 
@@ -4224,6 +5265,10 @@ export function createApp(overrides: Partial<AppDeps> = {}) {
   return app;
 }
 ```
+
+<a id="p2-b6-test-helpers"></a>
+
+[↑ Hướng dẫn](#p1-b6-test)
 
 <details><summary><code>tests/helpers.ts</code></summary>
 
@@ -4261,7 +5306,10 @@ export async function resetDb() {
 }
 
 let seq = 0;
-export async function registerUser(app: App, overrides: Record<string, string> = {}) {
+export async function registerUser(
+  app: App,
+  overrides: Record<string, string> = {},
+) {
   seq += 1;
   const body = {
     email: `user${seq}@example.com`,
@@ -4270,7 +5318,8 @@ export async function registerUser(app: App, overrides: Record<string, string> =
     ...overrides,
   };
   const res = await request(app).post("/api/auth/register").send(body);
-  if (res.status !== 201) throw new Error(`register failed: ${JSON.stringify(res.body)}`);
+  if (res.status !== 201)
+    throw new Error(`register failed: ${JSON.stringify(res.body)}`);
   return {
     ...body,
     user: res.body.user,
@@ -4280,8 +5329,13 @@ export async function registerUser(app: App, overrides: Record<string, string> =
 }
 
 /** Cấp quyền admin trực tiếp trong DB rồi refresh để access token mang role mới. */
-export async function makeAdmin(app: App, u: Awaited<ReturnType<typeof registerUser>>) {
-  await pool.query("UPDATE users SET role = 'admin' WHERE id = $1", [u.user.id]);
+export async function makeAdmin(
+  app: App,
+  u: Awaited<ReturnType<typeof registerUser>>,
+) {
+  await pool.query("UPDATE users SET role = 'admin' WHERE id = $1", [
+    u.user.id,
+  ]);
   const res = await request(app)
     .post("/api/auth/refresh")
     .send({ refreshToken: u.tokens.refreshToken });
@@ -4290,6 +5344,10 @@ export async function makeAdmin(app: App, u: Awaited<ReturnType<typeof registerU
 ```
 
 </details>
+
+<a id="p2-b6-test-admin"></a>
+
+[↑ Hướng dẫn](#p1-b6-test)
 
 <details><summary><code>tests/admin.test.ts</code></summary>
 
@@ -4308,7 +5366,9 @@ afterAll(() => pool.end());
 describe("phân quyền", () => {
   it("user thường gọi /api/admin -> 403", async () => {
     const u = await registerUser(app);
-    const res = await request(app).get("/api/admin/users").set("Authorization", u.bearer);
+    const res = await request(app)
+      .get("/api/admin/users")
+      .set("Authorization", u.bearer);
     expect(res.status).toBe(403);
   });
 
@@ -4317,12 +5377,16 @@ describe("phân quyền", () => {
     await registerUser(app, { email: "an@example.com" });
     await registerUser(app, { email: "binh@example.com" });
     const bearer = await makeAdmin(app, admin);
-    const all = await request(app).get("/api/admin/users").set("Authorization", bearer);
+    const all = await request(app)
+      .get("/api/admin/users")
+      .set("Authorization", bearer);
     expect(all.body.total).toBe(3);
     const found = await request(app)
       .get("/api/admin/users?q=BINH&limit=10")
       .set("Authorization", bearer);
-    expect(found.body.items.map((u: { email: string }) => u.email)).toEqual(["binh@example.com"]);
+    expect(found.body.items.map((u: { email: string }) => u.email)).toEqual([
+      "binh@example.com",
+    ]);
   });
 
   it("admin cấp quyền cho người khác; không tự đổi quyền mình", async () => {
@@ -4347,7 +5411,9 @@ describe("rate limit", () => {
     const { app: limited } = testApp({ authRateLimitMax: 3 });
     const body = { email: "x@example.com", password: "wrong-pass" };
     for (let i = 0; i < 3; i++) {
-      expect((await request(limited).post("/api/auth/login").send(body)).status).toBe(401);
+      expect(
+        (await request(limited).post("/api/auth/login").send(body)).status,
+      ).toBe(401);
     }
     const res = await request(limited).post("/api/auth/login").send(body);
     expect(res.status).toBe(429);
@@ -4360,7 +5426,9 @@ describe("rate limit", () => {
     const u = await registerUser(limited);
     let token = u.tokens.refreshToken;
     for (let i = 0; i < 3; i++) {
-      const res = await request(limited).post("/api/auth/refresh").send({ refreshToken: token });
+      const res = await request(limited)
+        .post("/api/auth/refresh")
+        .send({ refreshToken: token });
       expect(res.status).toBe(200);
       token = res.body.tokens.refreshToken;
     }
@@ -4369,6 +5437,5 @@ describe("rate limit", () => {
 ```
 
 </details>
-
 
 [← README](README.md) · [Phase 2: Google →](02-GOOGLE.md)
