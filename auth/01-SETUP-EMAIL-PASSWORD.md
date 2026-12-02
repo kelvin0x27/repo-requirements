@@ -967,11 +967,11 @@ Mẹo cho tham số không bắt buộc: truyền `null` khi không có, và vi�
 - **Trả về:** `Tokens` mới.
 - **Lỗi:** sai dạng / không có phiên / phiên đã thu hồi / hết hạn → `401 INVALID_REFRESH_TOKEN`; token cũ bị dùng lại → `401 REFRESH_TOKEN_REUSED`.
 - **Làm thế nào:**
-  1. `parseRefreshToken`. Ra `null` → ném `invalidRefresh()`.
+  1. `parseRefreshToken(refreshToken)` → `{ sessionId, secret }`. Ra `null` → ném `invalidRefresh()`. Các bước sau dùng lại `sessionId` và `secret` này.
   2. Sinh secret mới bằng `newRefreshSecret()`.
   3. `sessionsRepo.rotate` với `id` = `sessionId` trong token, `oldHash` = `sha256` của secret cũ, `newHash` = `sha256` của secret mới, `ip` của client, `ttlDays` = `REFRESH_TOKEN_TTL_DAYS`.
   4. `rotate` trả `undefined` thì phân biệt 2 trường hợp:
-     - `sessionsRepo.findById` lấy phiên. Phiên **còn sống** (có, chưa thu hồi, `expires_at` còn ở tương lai) → đây là token cũ bị dùng lại: `sessionsRepo.revoke` phiên đó, `logger.warn` kèm `sessionId` + `userId`, rồi ném `UnauthorizedError` code `REFRESH_TOKEN_REUSED`.
+     - `sessionsRepo.findById(sessionId)` lấy phiên, với `sessionId` là phần trước dấu chấm của refresh token (đã tách ở bước 1). Phiên **còn sống** (có, chưa thu hồi, `expires_at` còn ở tương lai) → đây là token cũ bị dùng lại: `sessionsRepo.revoke(sessionId)` (không truyền `userId`), `logger.warn` kèm `sessionId` + `userId` (lấy từ `user_id` của phiên vừa tìm được), rồi ném `UnauthorizedError` code `REFRESH_TOKEN_REUSED`.
      - Còn lại → ném `invalidRefresh()`.
   5. Thành công → trả `Tokens`: `accessToken` ký bằng `user_id`, `id` phiên và **`role` mà `rotate` vừa trả về** (role mới nhất trong DB); `refreshToken` = `formatRefreshToken(id phiên, secret mới)`; `expiresIn` = `accessTtlSeconds()`.
 
@@ -980,7 +980,7 @@ Mẹo cho tham số không bắt buộc: truyền `null` khi không có, và vi�
 - **Trả về:** `void`. **Không bao giờ ném lỗi**: đăng xuất bằng token rác vẫn coi là thành công (idempotent).
 - **Làm thế nào:**
   1. `parseRefreshToken`. Ra `null` → `return` luôn.
-  2. `sessionsRepo.findById`.
+  2. `sessionsRepo.findById(sessionId)`, với `sessionId` lấy từ kết quả `parseRefreshToken` ở bước 1.
   3. Chỉ khi có phiên **và** `token_hash` của nó bằng `sha256` của secret trong token thì mới `sessionsRepo.revoke`. Phải khớp hash, vì biết mỗi `sessionId` (ví dụ do lộ qua log) thì không được phép đăng xuất người khác.
 
 <a id="p1-b3-3"></a>
@@ -989,10 +989,17 @@ Mẹo cho tham số không bắt buộc: truyền `null` khi không có, và vi�
 
 → Code mẫu: [`auth.schema.ts`](#p2-b3-auth-schema) · [`auth.routes.ts`](#p2-b3-auth-routes)
 
-- `refreshSchema`: một field `refreshToken`, chuỗi 1–200 ký tự.
-- `POST /refresh`: parse body bằng `refreshSchema` → `refreshSession` (kèm `clientInfo(req)`) → `200 { tokens }`.
-- `POST /logout`: parse bằng `refreshSchema` → `endSession` → `204`. **Không cần access token**, vì lúc người dùng bấm đăng xuất thì access token có thể đã hết hạn.
-- 2 hàm này import thẳng từ `session.service.ts`, không đi qua `AuthService`.
+**`auth.schema.ts`**: thêm và export `refreshSchema` = `z.object({ refreshToken })`, trong đó `refreshToken` là chuỗi 1–200 ký tự.
+
+**`auth.routes.ts`**: trong `authRouter`, thêm 2 route dưới đây. Cả 2 gọi thẳng 2 hàm `refreshSession` và `endSession` viết ở [mục 3.2](#p1-b3-2), import từ `./session.service` (`import { endSession, refreshSession } from "./session.service"`), **không** gọi qua `service` (`AuthService`) như `/register`, `/login`. Nhớ import thêm `refreshSchema` từ `./auth.schema`.
+
+| Route                | Các bước trong handler                                                                                                                                                                                                       |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `POST /refresh`      | 1. `refreshSchema.parse(req.body)` lấy ra `refreshToken`. 2. Gọi `await refreshSession(refreshToken, clientInfo(req))`, nhận về `Tokens`. 3. Trả `200` với body `{ tokens }` (`res.json({ tokens })`).                       |
+| `POST /logout`       | 1. `refreshSchema.parse(req.body)` lấy ra `refreshToken`. 2. Gọi `await endSession(refreshToken)`. 3. Trả `204` không có body (`res.status(204).end()`).                                                                     |
+
+- `/logout` **không gắn middleware `requireAuth`** (không cần access token), vì lúc người dùng bấm đăng xuất thì access token có thể đã hết hạn. Chỉ cần refresh token trong body.
+- Body sai dạng (thiếu `refreshToken`, quá 200 ký tự...) → `refreshSchema.parse` ném lỗi Zod → error handler trả `422`, giống `/register`, `/login`.
 
 <a id="p1-b3-4"></a>
 
@@ -1000,13 +1007,46 @@ Mẹo cho tham số không bắt buộc: truyền `null` khi không có, và vi�
 
 → Code mẫu: [`me.service.ts`](#p2-b3-me-service) · [`me.routes.ts`](#p2-b3-me-routes)
 
-| Route                  | Service                                                                                                                                                                                                                       | Trả về                    |
-| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
-| `GET /sessions`        | `listSessions(userId, currentSessionId)`: `sessionsRepo.listActive`, đổi mỗi dòng sang camelCase `id`, `userAgent`, `ip`, `createdAt`, `lastUsedAt`, thêm `current` (`true` khi id phiên bằng `sessionId` trong access token) | `{ items }`               |
-| `DELETE /sessions/:id` | `revokeSession(userId, sessionId)`: `sessionsRepo.revoke` có truyền `userId`; trả `false` → `404 SESSION_NOT_FOUND`                                                                                                           | `204`                     |
-| `DELETE /sessions`     | `revokeOtherSessions(userId, currentSessionId)`: `sessionsRepo.revokeAllForUser` trừ phiên hiện tại                                                                                                                           | `{ revoked: <số phiên> }` |
+#### `src/modules/me/me.service.ts`: thêm 3 hàm vào `class MeService`
 
-`userId` và `sessionId` lấy từ `currentAuth(req)`. `:id` phải parse bằng schema `idParam` (khai báo đầu file `me.routes.ts`, `id` là `z.uuid()`). Không parse thì chuỗi rác đi thẳng vào câu SQL, và Postgres báo lỗi kiểu `uuid` thành 500.
+Import thêm `sessionsRepo` từ `@/modules/auth/sessions.repo`.
+
+**`listSessions(userId, currentSessionId)`**: danh sách thiết bị đang đăng nhập.
+
+- **Nhận:** `userId` của người đang gọi API, `currentSessionId` là id phiên của thiết bị đang gọi API (lấy từ access token).
+- **Trả về:** mảng object, mỗi phần tử ứng với 1 phiên còn sống: `{ id, userAgent, ip, createdAt, lastUsedAt, current }`.
+- **Làm thế nào:**
+  1. `sessionsRepo.listActive(userId)`.
+  2. `map` từng dòng sang camelCase: `id` ← `id`, `userAgent` ← `user_agent`, `ip` ← `ip`, `createdAt` ← `created_at`, `lastUsedAt` ← `last_used_at`.
+  3. Thêm `current` = `s.id === currentSessionId`.
+- **Không** trả `token_hash`, `user_id`, `expires_at`, `revoked_at` ra ngoài.
+
+**`revokeSession(userId, sessionId)`**: đăng xuất 1 thiết bị cụ thể.
+
+- **Nhận:** `userId` của người đang gọi API, `sessionId` là **id phiên muốn thu hồi, lấy từ URL `:id`** (không phải phiên trong access token).
+- **Lỗi:** không có phiên đó / phiên đã thu hồi / phiên thuộc user khác → `404 SESSION_NOT_FOUND`.
+- **Làm thế nào:**
+  1. `sessionsRepo.revoke(sessionId, userId)`. **Bắt buộc truyền `userId`** để user A không thu hồi được phiên của user B.
+  2. Trả `false` → ném `new NotFoundError("Session not found", "SESSION_NOT_FOUND")`.
+
+**`revokeOtherSessions(userId, currentSessionId)`**: đăng xuất mọi thiết bị khác, giữ lại thiết bị đang dùng.
+
+- **Nhận:** `userId`, `currentSessionId` (từ access token).
+- **Trả về:** `{ revoked: <số phiên bị thu hồi> }`.
+- **Làm thế nào:** `sessionsRepo.revokeAllForUser(userId, currentSessionId)`.
+
+#### `src/modules/me/me.routes.ts`: thêm 3 route
+
+- Khai báo ở đầu file (ngoài hàm `meRouter`): `const idParam = z.object({ id: z.uuid() })`. Import `z` từ `zod`.
+- `currentAuth(req)` trả `{ userId, sessionId }`, với `sessionId` là phiên của thiết bị đang gọi API.
+
+| Route                  | Các bước trong handler                                                                                                                                                                       | Trả về                                    |
+| ---------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
+| `GET /sessions`        | 1. Lấy `{ userId, sessionId }` từ `currentAuth(req)`. 2. Gọi `service.listSessions(userId, sessionId)`.                                                                                      | `200 { items: <kết quả listSessions> }`   |
+| `DELETE /sessions/:id` | 1. Lấy `userId` từ `currentAuth(req)`. 2. Lấy `id` bằng `idParam.parse(req.params).id`. 3. Gọi `service.revokeSession(userId, id)`.                                                           | `204` không body (`res.status(204).end()`) |
+| `DELETE /sessions`     | 1. Lấy `{ userId, sessionId }` từ `currentAuth(req)`. 2. Gọi `service.revokeOtherSessions(userId, sessionId)`.                                                                               | `200 { revoked: <số phiên> }`             |
+
+- **Phải parse `:id` bằng `idParam`.** Không parse thì chuỗi rác đi thẳng vào SQL, Postgres báo lỗi kiểu `uuid` → `500`.
 
 **Phía client, phải làm đúng (không làm thì người dùng bị đăng xuất vô cớ):**
 
