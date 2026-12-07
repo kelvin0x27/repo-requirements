@@ -1155,8 +1155,6 @@ Cả `updateProfile` lẫn `updatePassword` đều cập nhật `updated_at` = b
 - **Làm thế nào:** `this.getUser` → `verifyPassword` sai thì ném `UnauthorizedError` code `WRONG_PASSWORD` → đúng thì `usersRepo.delete`.
 - **Vì sao bắt nhập lại mật khẩu:** ai cầm được access token (máy quên khoá chẳng hạn) cũng không được phép xoá tài khoản.
 
-`listSessions`, `revokeSession`, `revokeOtherSessions` của bước 3 giữ nguyên.
-
 <a id="p1-b4-4"></a>
 
 ### 4.4. `me.routes.ts`
