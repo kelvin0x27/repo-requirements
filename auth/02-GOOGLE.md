@@ -22,16 +22,30 @@ Cần làm xong [Phase 1](01-SETUP-EMAIL-PASSWORD.md) trước.
 
 # PHẦN 1. HƯỚNG DẪN TỰ LÀM
 
+Phần này **không có code đáp án**, chỉ mô tả. Mỗi file mở đầu bằng **File này để làm gì**. Mỗi hàm ghi `tên(tham số) → kiểu trả về`, rồi **Để làm gì** (dùng ở route / thao tác nào của user) và **Làm thế nào** (từng bước, gọi hàm nào). Bí quá thì mở [Phần 2](#p2-b7).
+
+**Quy ước code:** mọi hàm viết dạng arrow function (`const f = () => {}`, method trong object `f: () => {}`, method trong class `f = () => {}`); giá trị chuỗi dùng ở nhiều chỗ khai báo bằng `enum` (mã lỗi `ErrorCode`, `Role`, `TokenPurpose`, `ProviderName`...).
+
+**Thuật ngữ của phase này:**
+
+- **Provider:** bên thứ ba xác nhận "người này là ai" thay cho mình: Google (phase này), Zalo (phase 4). Mình không giữ mật khẩu Google của user, chỉ tin vào kết quả Google trả.
+- **ID token:** 1 chuỗi JWT do **Google ký**, chứa thông tin user: `sub` (id của user bên Google, không bao giờ đổi), `email`, `email_verified`, `name`, `picture`. Web lấy chuỗi này sau khi user bấm nút "Đăng nhập với Google", rồi gửi lên server mình.
+- **Verify ID token:** server kiểm tra chữ ký của Google (bằng khoá công khai Google công bố), hạn dùng, và token có đúng là cấp cho app của mình không. Đúng hết thì mới tin nội dung bên trong.
+- **Identity:** 1 dòng trong bảng `auth_identities` = "tài khoản Google `sub` này thuộc user nào của mình". 1 user có thể có mật khẩu + Google + Zalo, tức nhiều cách đăng nhập.
+- **Gộp tài khoản:** user đã đăng ký `an@gmail.com` bằng mật khẩu, sau đó bấm "Đăng nhập với Google" bằng đúng `an@gmail.com` → vào **cùng** tài khoản cũ, không tạo tài khoản thứ 2.
+
 ## Chuẩn bị bên Google (làm một lần, bằng tay)
 
+**Để làm gì:** lấy **Client ID**: mã định danh app của mình bên Google. Nút đăng nhập Google trên web cần nó, server cũng cần nó để kiểm tra token có phải cấp cho app mình không.
+
 1. Vào Google Cloud Console, tạo (hoặc chọn) project.
-2. **APIs & Services → OAuth consent screen**: điền tên app, email hỗ trợ, logo. Chọn loại **External**.
+2. **APIs & Services → OAuth consent screen**: điền tên app, email hỗ trợ, logo (màn hình user thấy khi bấm đăng nhập). Chọn loại **External**.
 3. **APIs & Services → Credentials → Create credentials → OAuth client ID**:
    - **Web application**:
-     - **Authorized JavaScript origins**: thêm `http://localhost:5173` (dev) và domain web thật.
+     - **Authorized JavaScript origins**: thêm `http://localhost:5173` (dev) và domain web thật. Trang web ở domain khác bấm nút Google sẽ bị Google từ chối.
      - Không cần redirect URI, vì mình dùng ID token chứ không dùng redirect.
    - App Android / iOS (nếu có) thì tạo thêm client ID riêng cho từng nền tảng.
-4. Copy **mọi Client ID** vào `GOOGLE_CLIENT_IDS`, cách nhau bằng dấu phẩy. **Không cần Client Secret**: kiểm tra ID token chỉ cần khoá công khai của Google.
+4. Copy **mọi Client ID** vào `GOOGLE_CLIENT_IDS` trong `.env`, cách nhau bằng dấu phẩy. **Không cần Client Secret**: kiểm tra ID token chỉ cần khoá công khai của Google.
 
 ## Flow: client gửi ID token, server kiểm tra
 
@@ -48,6 +62,8 @@ sequenceDiagram
     S->>S: Tìm / gộp / tạo user
     S-->>W: { user, tokens, isNewUser }
 ```
+
+Tức là: user bấm nút Google trên web → Google mở popup, user chọn tài khoản → web nhận `idToken` → web gọi `POST /api/auth/social/google { "idToken": "eyJhbGciOi..." }` → server verify, tìm hoặc tạo user, trả `{ user, tokens, isNewUser }` giống hệt login bằng mật khẩu (thêm `isNewUser`: `true` = vừa tạo tài khoản, web có thể hiện màn chào mừng).
 
 **Vì sao không dùng flow redirect?** Phải xử lý callback, `state`, PKCE, mini-app lại khó redirect. Mình chỉ cần biết "người này là ai", nên ID token là đủ.
 
@@ -73,17 +89,19 @@ sequenceDiagram
 </script>
 ```
 
+`credential` chính là `idToken`.
+
 ## Gộp tài khoản
 
-Đây là phần quan trọng nhất của phase này. Khi có người đăng nhập Google, server xử lý theo thứ tự:
+Đây là phần quan trọng nhất của phase này. Khi có người đăng nhập Google, server xử lý theo thứ tự (gặp trường hợp nào thì dừng ở đó):
 
 | # | Tình huống | Xử lý |
 | --- | --- | --- |
-| 1 | `(google, sub)` đã có trong `auth_identities` | Trả user đó (`isNewUser: false`). Cập nhật `last_login_at` |
+| 1 | `(google, sub)` đã có trong `auth_identities` (đã từng đăng nhập Google) | Trả user đó (`isNewUser: false`). Cập nhật `last_login_at` |
 | 2 | Profile **không có email**, hoặc Google **không** xác nhận email (`emailVerified !== true`) | Bước 7: trả `400 EMAIL_NOT_VERIFIED`. Từ bước 8 (khi `users.email` được NULL): tạo user mới **không có email**, không gộp. Chỉ xét sau (1), nên identity đã liên kết vẫn đăng nhập được |
 | 3 | Có user cùng email, user đó **đã** xác minh email | Liên kết Google vào user đó (`attachIdentity`). Mật khẩu cũ vẫn dùng được. `isNewUser: false` |
 | 4 | Như (3) nhưng user đó **chưa** xác minh email | **Xoá mật khẩu**, đánh dấu email đã xác minh, **thu hồi mọi phiên**, rồi liên kết (`attachIdentity`). `isNewUser: false` |
-| 3b, 4b | Như (3)/(4) nhưng user đó **đã liên kết một tài khoản Google khác** (khác `sub`) | `409 PROVIDER_ALREADY_LINKED`. Lỗi ném trong transaction nên các thay đổi của (4) cũng bị rollback: mật khẩu, trạng thái email, các phiên giữ nguyên |
+| 3b, 4b | Như (3)/(4) nhưng user đó **đã liên kết một tài khoản Google khác** (khác `sub`) | `409 PROVIDER_ALREADY_LINKED`. Lỗi ném trong transaction nên các thay đổi của (4) cũng bị rollback (huỷ hết): mật khẩu, trạng thái email, các phiên giữ nguyên |
 | 5 | Không khớp gì | Tạo user mới: email đã xác minh, `password_hash = NULL`, tên và avatar lấy từ Google. Trả `isNewUser: true` |
 
 **Vì sao có trường hợp (4)?** Kịch bản chiếm tài khoản:
@@ -104,6 +122,26 @@ Vì vậy: Google vừa chứng minh nạn nhân sở hữu email, còn mật kh
 
 ## Bước 7. Đăng nhập Google
 
+[→ Code mẫu cả bước](#p2-b7)
+
+**Mục tiêu:** làm xong bước này thì gọi được:
+
+- `POST /api/auth/social/google` với body `{ "idToken": "eyJ..." }` → `200 { user, tokens, isNewUser }`.
+- `POST /api/me/identities/google` (đang đăng nhập) với body `{ "idToken": "eyJ..." }` → `200`, trả profile như `GET /api/me`, nay có thêm Google trong `identities`.
+- `DELETE /api/me/identities/google` (đang đăng nhập) → `204`. Không cho huỷ nếu đó là cách đăng nhập cuối cùng.
+- `GET /api/me` trả thêm `hasPassword` và `identities`:
+
+  ```json
+  {
+    "id": "3f2c...", "email": "an@gmail.com", "emailVerified": true, "name": "An Nguyễn",
+    "avatarUrl": "https://lh3.googleusercontent.com/an", "role": "user",
+    "hasPassword": false, "createdAt": "2026-12-07T08:00:00.000Z",
+    "identities": [{ "provider": "google", "email": "an@gmail.com", "linkedAt": "2026-12-07T08:00:00.000Z" }]
+  }
+  ```
+
+- `PUT /api/me/password { "newPassword": "..." }`: user chỉ có Google được **đặt mật khẩu lần đầu**, không cần `currentPassword`.
+
 **Luồng `POST /api/auth/social/:provider`:**
 
 ```
@@ -121,222 +159,408 @@ findOrCreateUser (trong 1 transaction, theo bảng gộp tài khoản ở trên)
 startSession → { user, tokens, isNewUser }
 ```
 
+**Các file của bước này và chúng ghép với nhau thế nào:**
+
+```
+auth.routes.ts   POST /social/:provider ─→ AuthService.loginWithProvider
+me.routes.ts     POST/DELETE /identities/:provider ─→ MeService.linkProvider / unlinkProvider
+                          │
+                          ▼
+identity-provider.ts   findProvider(providers, "google") → IdentityProvider
+google.provider.ts     GoogleProvider.authenticate(body) → ExternalProfile (gọi Google verify)
+                          │
+                          ▼
+identities.repo.ts     đọc / ghi bảng auth_identities
+users.repo.ts          tạo user không mật khẩu, xoá mật khẩu (trường hợp 4)
+app.ts                 tạo GoogleProvider từ env, truyền vào AuthService + MeService
+```
+
 ### 7.1. env (`.env.example` + `src/config/env.ts`)
 
-- `.env.example` thêm dòng `GOOGLE_CLIENT_IDS=` (để trống).
-- `env.ts` thêm `GOOGLE_CLIENT_IDS`: chuỗi, mặc định rỗng, rồi biến thành mảng `string[]`: tách theo dấu phẩy, trim từng phần, bỏ phần rỗng. **Mảng rỗng = tắt login Google** (route trả `404 UNKNOWN_PROVIDER`).
+**Để làm gì:** server cần danh sách Client ID để kiểm tra ID token có phải cấp cho app mình không.
+
+- `.env.example` thêm dòng `GOOGLE_CLIENT_IDS=` (để trống), kèm comment: client ID OAuth của Google, cách nhau bằng dấu phẩy, bỏ trống = tắt login Google.
+- `env.ts`, trong `schema` thêm:
+
+  ```ts
+  GOOGLE_CLIENT_IDS: z
+    .string()
+    .default("")
+    .transform((v) => v.split(",").map((s) => s.trim()).filter(Boolean)),
+  ```
+
+  Env luôn là chuỗi; `transform` đổi `"web-id, android-id"` thành mảng `["web-id", "android-id"]`. `filter(Boolean)` bỏ phần rỗng, nên để trống thì ra `[]`.
+- **Mảng rỗng = tắt login Google:** `app.ts` (7.10) không tạo `GoogleProvider`, route trả `404 UNKNOWN_PROVIDER`.
+
+**`src/errors.ts`: thêm 7 mã vào `export enum ErrorCode`**
+
+- **Để làm gì:** các lỗi mới của phase này (bảng gộp tài khoản, liên kết / huỷ liên kết) cần mã riêng để client `switch`. Mọi mã nằm chung 1 enum đã có từ phase 1, nên code ném lỗi viết `ErrorCode.UNKNOWN_PROVIDER` chứ không gõ chuỗi tay.
+- **Làm thế nào:** cuối enum, sau các mã của phase 1, thêm 1 dòng comment `// Phase 2: đăng nhập Google` rồi:
+
+  ```ts
+  UNKNOWN_PROVIDER = "UNKNOWN_PROVIDER",
+  INVALID_PROVIDER_TOKEN = "INVALID_PROVIDER_TOKEN",
+  EMAIL_NOT_VERIFIED = "EMAIL_NOT_VERIFIED",
+  PROVIDER_ALREADY_LINKED = "PROVIDER_ALREADY_LINKED",
+  IDENTITY_IN_USE = "IDENTITY_IN_USE",
+  IDENTITY_NOT_FOUND = "IDENTITY_NOT_FOUND",
+  LAST_LOGIN_METHOD = "LAST_LOGIN_METHOD",
+  ```
+
+  Value = đúng chuỗi client nhận trong JSON (`{ "error": { "code": "UNKNOWN_PROVIDER" } }`), nên viết giống hệt key.
 
 ### 7.2. `migrations/003_auth_identities.sql`
 
-1. `ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL`: user Google không có mật khẩu.
-2. Bảng `auth_identities`:
+**File này để làm gì:** (1) cho phép user **không có mật khẩu** (người chỉ đăng nhập bằng Google), (2) tạo bảng `auth_identities` ghi "tài khoản Google nào thuộc user nào".
 
-| Cột | Ghi chú |
+1. `ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL;`: bỏ ràng buộc "bắt buộc có mật khẩu". Từ giờ `password_hash` = `NULL` nghĩa là user chưa đặt mật khẩu.
+2. `CREATE TABLE auth_identities (...)`, 1 dòng = 1 tài khoản bên ngoài gắn với 1 user của mình:
+
+| Cột | Ý nghĩa |
 | --- | --- |
-| `id BIGSERIAL PRIMARY KEY` | |
-| `user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE` | |
+| `id BIGSERIAL PRIMARY KEY` | Số tự tăng |
+| `user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE` | Thuộc user nào. Xoá user thì xoá luôn identity |
 | `provider TEXT NOT NULL` | `'google'`, `'zalo'` |
-| `provider_user_id TEXT NOT NULL` | Google: `sub`. Zalo: id theo app |
+| `provider_user_id TEXT NOT NULL` | Id của user bên provider. Google: `sub`. Zalo: id theo app |
 | `email TEXT` (được NULL) | Email bên provider lúc liên kết. Chỉ để hiển thị ("Đã liên kết với an@gmail.com") |
-| `created_at`, `last_login_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` |
+| `created_at`, `last_login_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()`. `created_at` = lúc liên kết; `last_login_at` = lần cuối đăng nhập bằng cách này |
 | `UNIQUE (provider, provider_user_id)` | 1 tài khoản Google chỉ thuộc 1 user |
 | `UNIQUE (user_id, provider)` | 1 user chỉ liên kết được 1 tài khoản Google |
 
+Lần chạy `pnpm dev` / `pnpm test` kế tiếp, `migrate()` tự chạy file này.
+
 ### 7.3. `users.repo.ts`
 
-- `UserRow`: `password_hash` giờ được `null` (null = chỉ đăng nhập bằng Google/Zalo).
-- `toPublicUser` thêm `hasPassword` (true khi `password_hash` khác null), đặt sau `role`, trước `createdAt`. Client dùng nó để hiện "Đổi mật khẩu" hay "Đặt mật khẩu".
-- **`create`**: `input` có thêm 2 field không bắt buộc `avatarUrl`, `emailVerified`; `passwordHash` được `null`.
-  - INSERT thêm cột `avatar_url` (thiếu thì `null`) và `email_verified_at`.
-  - `email_verified_at` = `now()` khi `emailVerified` là true, ngược lại để NULL (dùng `CASE WHEN ... THEN now() END` ngay trong câu INSERT).
-  - `register` không đổi gì (không truyền 2 field mới → user chưa xác minh, không có avatar như cũ).
-- **`updatePassword`**: chỉ đổi kiểu, `passwordHash` được `null`. Truyền `null` để xoá mật khẩu (trường hợp 4).
-- `findById`, `findByEmail`, `markEmailVerified` giữ nguyên (đã nhận `db` tuỳ chọn từ phase 1); `findOrCreateUser` gọi chúng với `tx`.
+**Sửa để làm gì:** user giờ có thể không có mật khẩu, có thể được tạo sẵn ở trạng thái "email đã xác minh" (vì Google đã xác minh), và client cần biết user có mật khẩu chưa.
+
+**`UserRow.password_hash: string | null`** (đổi kiểu: trước là `string`)
+
+- **Để làm gì:** khớp với cột vừa bỏ `NOT NULL` ở 7.2. `null` = user chỉ đăng nhập bằng Google/Zalo.
+- **Cảnh báo, chỗ phải sửa theo:** đổi xong, `pnpm typecheck` báo lỗi ở mọi chỗ truyền `user.password_hash` vào `verifyPassword` (hàm này nhận `string`, không nhận `null`):
+  - `AuthService.login` → sửa ở 7.7;
+  - `MeService.changePassword`, `MeService.deleteAccount` → sửa ở 7.9.
+
+  Lỗi TypeScript này là có chủ đích: nó chỉ ra đúng những chỗ phải xử lý "user không có mật khẩu".
+
+**`export const toPublicUser = (u: UserRow) => ({ ... })`**: thêm `hasPassword: u.password_hash !== null`, đặt sau `role`, trước `createdAt`.
+
+- **Để làm gì:** màn "Tài khoản" ở client hiện nút "Đổi mật khẩu" (có mật khẩu) hay "Đặt mật khẩu" (chưa có). Không trả `password_hash` ra ngoài, chỉ trả true/false.
+
+**`create: async ({ email, passwordHash, name, avatarUrl?, emailVerified? }, db = pool)` → `Promise<UserRow>`** (sửa)
+
+- **Để làm gì:** tạo user mới từ Google (trường hợp 5): không mật khẩu, có avatar, email đã xác minh sẵn. `register` vẫn gọi như cũ, không truyền 2 field mới.
+- **Làm thế nào:**
+  1. Kiểu `input`: `passwordHash: string | null`; thêm `avatarUrl?: string`, `emailVerified?: boolean`.
+  2. Câu SQL:
+
+     ```sql
+     INSERT INTO users (email, password_hash, name, avatar_url, email_verified_at)
+     VALUES ($1, $2, $3, $4, CASE WHEN $5::boolean THEN now() END)
+     RETURNING *
+     ```
+
+     với tham số `[input.email, input.passwordHash, input.name, input.avatarUrl ?? null, input.emailVerified ?? false]`.
+  3. `CASE WHEN $5 THEN now() END`: `$5` true → ghi giờ hiện tại; false → không có `ELSE` nên ra `NULL` (chưa xác minh). `::boolean` để Postgres biết `$5` là boolean.
+
+**`updatePassword: async (id, passwordHash: string | null, db = pool)`** (chỉ đổi kiểu tham số)
+
+- **Để làm gì:** truyền `null` để **xoá mật khẩu** (trường hợp 4 của bảng gộp). Câu SQL giữ nguyên.
 
 ### 7.4. `src/modules/auth/providers/identity-provider.ts` ★
 
-Đây là "core chung", giống `BaseSource` bên guide giá vàng.
+**File này để làm gì:** định nghĩa "khuôn" chung cho mọi cách đăng nhập bên ngoài. Google (bước này), Zalo (phase 4) đều theo khuôn này, nên `AuthService` chỉ cần biết khuôn, không cần biết Google hay Zalo. Giống `PriceSource` / `BaseSource` bên guide giá vàng.
 
-Cả 3 đều `export`:
+```
+body client gửi ──→ provider.authenticate(body) ──→ ExternalProfile (cùng 1 dạng cho mọi provider)
+{ idToken } (Google)                                  { provider, providerUserId, email, emailVerified, name, avatarUrl }
+{ accessToken, phoneToken } (Zalo, phase 4)
+```
 
-| Tên | Loại | Nội dung |
-| --- | --- | --- |
-| `ProviderName` | `type` | `"google"` hoặc `"zalo"` |
-| `ExternalProfile` | `interface` | Profile chuẩn hoá mà mọi provider trả về: `provider`, `providerUserId` (id ổn định bên provider), `email` (không bắt buộc, luôn chữ thường), `emailVerified`, `name` và `avatarUrl` (không bắt buộc) |
-| `IdentityProvider` | `interface` | Có `name` (readonly, kiểu `ProviderName`) và hàm `authenticate(body)` trả về `ExternalProfile` |
+- **`export enum ProviderName { GOOGLE = "google", ZALO = "zalo" }`**: tên các provider hỗ trợ. Value chính là phần cuối URL (`/social/google`) và giá trị cột `provider` trong DB.
+  - **Vì sao enum, không gõ `"google"`:** chuỗi này xuất hiện ở `GoogleProvider`, `me.routes.ts` (`z.enum(ProviderName)`), test... Gõ sai 1 chỗ (`"gogle"`) thì TypeScript không bắt được; dùng `ProviderName.GOOGLE` thì gõ sai là báo lỗi ngay.
+- **`export interface ExternalProfile`**: thông tin user mà mọi provider trả về sau khi kiểm tra token:
+  - `provider: ProviderName`;
+  - `providerUserId: string`: id ổn định của user bên provider (Google: `sub`);
+  - `email?: string`: luôn chữ thường;
+  - `emailVerified: boolean`: provider xác nhận email thuộc về user này;
+  - `name?: string`, `avatarUrl?: string`.
+- **`export interface IdentityProvider`**:
+  - `readonly name: ProviderName`;
+  - `authenticate: (body: unknown) => Promise<ExternalProfile>` (khai báo dạng arrow property, class implement bằng arrow field `authenticate = async (body) => { ... }`): nhận **body thô** của request (chưa parse), tự kiểm tra body bằng zod (Google cần `idToken`, Zalo cần `accessToken` + `phoneToken`), gọi provider kiểm tra token, trả profile. Token sai → ném `UnauthorizedError` với `ErrorCode.INVALID_PROVIDER_TOKEN` (401).
+  - **Vì sao nhận body thô:** mỗi provider cần body khác nhau. Để provider tự parse thì route `/social/:provider` dùng chung cho mọi provider, không phải biết từng loại body.
 
-- `authenticate` nhận **body thô** của request: mỗi provider tự validate body bằng zod (Google cần `idToken`, Zalo cần `accessToken` + `phoneToken`).
-- Token sai thì ném `UnauthorizedError` với code `INVALID_PROVIDER_TOKEN` (401).
+**`export const findProvider = (providers: IdentityProvider[], name: string)` → `IdentityProvider`**
 
-**`findProvider`** (export)
-
-- **Nhận:** danh sách `providers` và `name`. `name` là chuỗi lấy thẳng từ URL, chưa phải `ProviderName`.
-- **Trả về:** provider có `name` trùng.
-- **Lỗi:** không thấy (gồm cả trường hợp chưa cấu hình env) → `NotFoundError`, `404 UNKNOWN_PROVIDER`.
+- **Để làm gì:** URL `/social/google` → lấy ra provider tên `"google"` trong danh sách app đang bật. `name` lấy thẳng từ URL nên là `string` bất kỳ (user gõ `/social/facebook` cũng được), chưa phải `ProviderName`.
+- **Làm thế nào:**
+  1. `const p = providers.find((x) => x.name === name)`.
+  2. Không có → `throw new NotFoundError(`Login provider "${name}" is not available`, ErrorCode.UNKNOWN_PROVIDER)` (404). Gồm cả trường hợp `GOOGLE_CLIENT_IDS` để trống (Google không có trong danh sách).
+  3. Có → `return p`.
 
 ### 7.5. `src/modules/auth/providers/google.provider.ts`: `GoogleProvider`
 
-**`Body`** (const cấp module, không export): schema zod của body, chỉ có `idToken` là chuỗi dài 1–4096 ký tự.
+**File này để làm gì:** nhận `{ idToken }` từ web, nhờ thư viện `google-auth-library` kiểm tra token đó đúng là Google ký, cấp cho app mình, còn hạn; rồi đổi nội dung token sang `ExternalProfile`.
 
-**`GoogleTokenVerifier`** (export, `interface`): phần của `OAuth2Client` (thư viện `google-auth-library`) mà mình dùng, tức chỉ hàm `verifyIdToken` nhận `idToken` + `audience` (mảng client ID) và trả về object có `getPayload()`. Tách interface ra để test truyền bản giả, không phải gọi Google.
+- **`Body`** = `z.object({ idToken: z.string().min(1).max(4096) })`: body hợp lệ là `{ "idToken": "eyJ..." }`. Tối đa 4096 ký tự để chặn chuỗi rác quá dài (ID token thật khoảng 1000 ký tự).
+- **`export interface GoogleTokenVerifier`**: chỉ gồm hàm `verifyIdToken({ idToken, audience: string[] })` trả `Promise<{ getPayload(): TokenPayload | undefined }>`. Đây là phần nhỏ của `OAuth2Client` mà mình dùng.
+  - **Để làm gì:** test truyền 1 object giả có `verifyIdToken`, không phải gọi Google thật. `TokenPayload` import kiểu từ `google-auth-library`.
 
-**`GoogleProvider`** (export, `class`, implement `IdentityProvider`)
+**`export class GoogleProvider implements IdentityProvider`**
 
-- `name` là `"google"`.
-- **Constructor** nhận `clientIds` (danh sách client ID) và `client` kiểu `GoogleTokenVerifier`, mặc định là một `OAuth2Client` mới.
+- `readonly name = ProviderName.GOOGLE`.
+- `constructor(private readonly clientIds: string[], private readonly client: GoogleTokenVerifier = new OAuth2Client())`:
+  - `clientIds`: danh sách Client ID từ env (`app.ts` truyền `env.GOOGLE_CLIENT_IDS`);
+  - `client`: mặc định là `OAuth2Client` thật; test truyền bản giả.
 
-**`authenticate`**
+**`authenticate = async (body: unknown)` → `Promise<ExternalProfile>`** (arrow field của class)
 
-- **Nhận:** body thô.
-- **Trả về:** `ExternalProfile`.
-- **Lỗi:** body sai → `ZodError` (422, error handler lo). Verify lỗi hoặc payload không có `sub` → `401 INVALID_PROVIDER_TOKEN`.
+- **Để làm gì:** xử lý body của `POST /api/auth/social/google` (và `POST /api/me/identities/google`): từ `idToken` ra thông tin user Google đã được kiểm tra.
 - **Làm thế nào:**
-  1. Parse body bằng `Body`, lấy `idToken`.
-  2. Gọi `verifyIdToken` với `idToken` và `audience` là `clientIds`, rồi lấy payload. Bọc trong `try`: mọi lỗi → 401 như trên.
-  3. Payload không có `sub` → 401 như trên.
-  4. Trả profile: `provider` là `"google"`; `providerUserId` lấy `sub` (không dùng email làm id); `email` là email chữ thường; `emailVerified` chỉ true khi `email_verified` **đúng bằng** `true` (không dùng truthy); `name` lấy `name`; `avatarUrl` lấy `picture`.
-- `verifyIdToken` tự lo:
-  - tải và cache khoá công khai của Google;
-  - kiểm tra chữ ký, `exp`, `iss` (`accounts.google.com`), `aud` (thuộc danh sách client ID).
-- **Bắt buộc truyền `audience`.** Không truyền thì ID token mà Google cấp cho **app khác** (ví dụ một app lừa đảo) cũng được chấp nhận ở server mình.
+  1. `const { idToken } = Body.parse(body)`. Thiếu `idToken` → `ZodError` → `422`.
+  2. Trong `try`: `payload = (await this.client.verifyIdToken({ idToken, audience: this.clientIds })).getPayload()`. `catch` (sai chữ ký, hết hạn, sai `aud`, chuỗi rác) → `throw new UnauthorizedError("Invalid Google token", ErrorCode.INVALID_PROVIDER_TOKEN)`.
+  3. `!payload?.sub` → ném cùng lỗi 401.
+  4. Trả:
+     - `provider: ProviderName.GOOGLE`;
+     - `providerUserId: payload.sub` (không dùng email làm id, vì email đổi được);
+     - `email: payload.email?.toLowerCase()`;
+     - `emailVerified: payload.email_verified === true` (đúng bằng `true`, không dùng truthy);
+     - `name: payload.name`, `avatarUrl: payload.picture`.
+- `verifyIdToken` tự làm hết phần khó: tải và cache khoá công khai của Google, kiểm tra chữ ký, `exp` (hạn), `iss` (`accounts.google.com`), `aud` (thuộc `audience`).
+- **Bắt buộc truyền `audience`.** Không truyền thì ID token mà Google cấp cho **app khác** (ví dụ một app lừa đảo, user đăng nhập vào đó) cũng được server mình chấp nhận.
 
 ### 7.6. `src/modules/auth/identities.repo.ts`
 
-**`IdentityRow`** (export, `interface`): 1 dòng của `auth_identities`, đủ các cột ở 7.2 (`id`, `user_id`, `provider` kiểu `ProviderName`, `provider_user_id`, `email` được null, `created_at`, `last_login_at`).
+**File này để làm gì:** đọc / ghi bảng `auth_identities` (7.2). Mọi hàm nhận `db: Db = pool` ở cuối: bình thường chạy trên `pool`, service truyền `tx` khi cần chạy chung transaction.
 
-**`identitiesRepo`** (export): mọi hàm nhận `db` tuỳ chọn ở cuối (mặc định `pool`) để chạy được trong transaction.
+```
+đăng nhập Google:   touch (có identity chưa? có thì cập nhật last_login_at)
+                    → chưa có: create (gắn Google vào user cũ / user mới)
+liên kết Google:    find (Google này đã thuộc ai chưa?) → create
+màn Tài khoản:      listForUser (hiện danh sách cách đăng nhập)
+huỷ liên kết:       listForUser (đếm) → delete
+```
 
-| Hàm | Nhận | Trả về | Làm gì |
-| --- | --- | --- | --- |
-| `touch` | `provider`, `providerUserId` | dòng tìm được hoặc `undefined` | Tìm theo cặp `(provider, provider_user_id)` **và** cập nhật `last_login_at` trong cùng 1 câu UPDATE ... RETURNING. Dùng khi đăng nhập |
-| `find` | `provider`, `providerUserId` | dòng hoặc `undefined` | Chỉ tìm, không cập nhật `last_login_at`. Dùng khi liên kết |
-| `create` | `{ userId, provider, providerUserId, email? }` | không trả gì | INSERT 1 dòng, thiếu `email` thì lưu NULL. Vi phạm UNIQUE thì để lỗi `23505` bay ra cho service bắt |
-| `listForUser` | `userId` | mảng `IdentityRow` | Mọi identity của user, sắp theo `created_at` |
-| `delete` | `userId`, `provider` | `boolean` | Xoá identity của user cho provider đó; true khi xoá đúng 1 dòng |
+- **`export interface IdentityRow`**: 1 dòng của bảng: `id: string`, `user_id: string`, `provider: ProviderName`, `provider_user_id: string`, `email: string | null`, `created_at: Date`, `last_login_at: Date`.
+- **`export const identitiesRepo = { ... }`**: object gồm 5 hàm dưới đây, mỗi hàm viết dạng `touch: async (provider, providerUserId, db: Db = pool) => { ... }`.
+
+**`touch(provider, providerUserId, db = pool)` → `Promise<IdentityRow | undefined>`**
+
+- **Để làm gì:** user bấm "Đăng nhập với Google": tài khoản Google này đã gắn với user nào chưa (trường hợp 1 của bảng gộp)? Có thì ghi luôn "vừa đăng nhập lúc này".
+- **Làm thế nào:** 1 câu `UPDATE auth_identities SET last_login_at = now() WHERE provider = $1 AND provider_user_id = $2 RETURNING *`, trả `rows[0]`. Không có dòng nào → `undefined`. Tìm và cập nhật trong 1 câu, khỏi `SELECT` rồi `UPDATE`.
+
+**`find(provider, providerUserId, db = pool)` → `Promise<IdentityRow | undefined>`**
+
+- **Để làm gì:** user đang đăng nhập bấm "Liên kết Google": kiểm tra tài khoản Google này đã thuộc user nào chưa. Chỉ đọc, không cập nhật `last_login_at` (đây không phải đăng nhập).
+- **Làm thế nào:** `SELECT * FROM auth_identities WHERE provider = $1 AND provider_user_id = $2`, trả `rows[0]`.
+
+**`create({ userId, provider, providerUserId, email? }, db = pool)` → `Promise<void>`**
+
+- **Để làm gì:** ghi "tài khoản Google `sub` này thuộc user `userId`". Gọi khi gộp vào user cũ, tạo user mới, hoặc liên kết thêm.
+- **Làm thế nào:** `INSERT INTO auth_identities (user_id, provider, provider_user_id, email) VALUES ($1, $2, $3, $4)` với `email ?? null`. Vi phạm 1 trong 2 `UNIQUE` thì **không bắt**: để lỗi Postgres code `23505` bay ra cho service xử lý.
+
+**`listForUser(userId, db = pool)` → `Promise<IdentityRow[]>`**
+
+- **Để làm gì:** lấy mọi cách đăng nhập bên ngoài của 1 user: để `GET /api/me` trả `identities`, để `attachIdentity` biết user đã có Google khác chưa, để `unlinkProvider` đếm số cách đăng nhập còn lại.
+- **Làm thế nào:** `SELECT * FROM auth_identities WHERE user_id = $1 ORDER BY created_at`, trả `rows`.
+
+**`delete(userId, provider, db = pool)` → `Promise<boolean>`**
+
+- **Để làm gì:** user bấm "Huỷ liên kết Google" trên màn Tài khoản.
+- **Làm thế nào:** `DELETE FROM auth_identities WHERE user_id = $1 AND provider = $2`, trả `rowCount === 1` (true = đã xoá đúng 1 dòng).
 
 ### 7.7. `auth.service.ts`
 
-- Helper mới cấp module **`isUniqueViolation`**: true khi lỗi có `code` bằng `PG_UNIQUE_VIOLATION` (`23505`). `register` đổi sang dùng helper này (thay cho so sánh `code` viết tay ở phase 1); logic `409 EMAIL_TAKEN` giữ nguyên.
-- `AuthDeps` thêm `providers` (mảng `IdentityProvider`).
-- **`login`**: user có thể không có mật khẩu (`password_hash` NULL). Khi đó vẫn băm 1 lần với `DUMMY_PASSWORD_HASH` (như khi không có user) để thời gian trả lời giống nhau. Điều kiện lỗi đổi thành "không có user **hoặc** user không có mật khẩu **hoặc** sai mật khẩu" → `401 INVALID_CREDENTIALS`.
+**Sửa để làm gì:** thêm logic đăng nhập bằng provider (theo bảng gộp tài khoản), và sửa `login` cho user không có mật khẩu.
 
-**`loginWithProvider`**
+**`isUniqueViolation(err)` → `boolean`** (mới, cấp module)
 
-- **Nhận:** `providerName` (chuỗi từ URL), `body` thô, `client` (`ClientInfo`).
-- **Trả về:** `{ user, tokens, isNewUser }` (`user` qua `toPublicUser`, `tokens` từ `startSession`).
-- **Lỗi:** `404 UNKNOWN_PROVIDER`, `401 INVALID_PROVIDER_TOKEN`, `400 EMAIL_NOT_VERIFIED`, `409 PROVIDER_ALREADY_LINKED`.
+- **Để làm gì:** nhận ra lỗi "vi phạm UNIQUE" của Postgres. Dùng ở `register` (email trùng) và `loginWithProvider` (2 request chạy cùng lúc).
+- **Làm thế nào:** `const isUniqueViolation = (err: unknown) => (err as { code?: string }).code === PG_UNIQUE_VIOLATION`. Trong `register`, thay đoạn so sánh `code` viết tay bằng `if (isUniqueViolation(err))`; lỗi `409 EMAIL_TAKEN` không đổi.
+
+**`export interface AuthDeps { mailer: Mailer; providers: IdentityProvider[] }`** (thêm `providers`)
+
+- **Để làm gì:** danh sách provider đang bật (app thật: `[GoogleProvider]` nếu có env; test: `[FakeProvider]`). Truyền vào qua constructor như `mailer` ở phase 1, service không tự `new GoogleProvider()`. Constructor `AuthService` không đổi; `app.ts` truyền `deps` đã có `providers` (7.10).
+
+**`login = async (input, client)`** (sửa)
+
+- **Để làm gì:** user tạo tài khoản bằng Google (chưa có mật khẩu) mà thử đăng nhập email + mật khẩu → phải trả `401 INVALID_CREDENTIALS` như sai mật khẩu, và trả lời chậm như nhau.
 - **Làm thế nào:**
-  1. `findProvider` theo `providerName` trong `deps.providers`, gọi `authenticate(body)` → `profile`. Bước này nằm **ngoài** transaction (gọi mạng).
-  2. Chạy `findOrCreateUser(profile, tx)` trong `withTransaction`.
-  3. Lỗi ở bước 2: không phải `isUniqueViolation` → ném lại. Là lỗi UNIQUE → chạy lại bước 2 đúng 1 lần (lần 2 lỗi thì để bay ra).
-  4. `startSession` cho user tìm được, trả kết quả.
-- **Vì sao chạy lại?** 2 request "đăng nhập Google lần đầu" chạy cùng lúc thì cả 2 đều thấy "chưa có user" và cùng INSERT. Request thua dính lỗi UNIQUE, transaction của nó bị rollback. Chạy lại thì lần này nó tìm thấy user ở bước (1) của bảng gộp.
+  1. `const user = await usersRepo.findByEmail(input.email)`.
+  2. `const ok = await verifyPassword(input.password, user?.password_hash ?? (await DUMMY_PASSWORD_HASH))`: không có user **hoặc** user không có mật khẩu (`null`) thì vẫn băm 1 lần với mật khẩu giả, để thời gian trả lời giống nhau.
+  3. `if (!user?.password_hash || !ok)` → `throw new UnauthorizedError("Invalid email or password", ErrorCode.INVALID_CREDENTIALS)`.
+  4. Trả `{ user, tokens }` như cũ.
 
-**`findOrCreateUser`** (private)
+**`loginWithProvider = async (providerName: string, body: unknown, client: ClientInfo)` → `Promise<{ user: PublicUser; tokens: Tokens; isNewUser: boolean }>`**
 
-- **Nhận:** `p` (`ExternalProfile`), `tx`. Mọi câu SQL đều chạy trên `tx`.
-- **Trả về:** `{ user, isNewUser }` (`user` là `UserRow`).
-- **Lỗi:** `400 EMAIL_NOT_VERIFIED`; `409 PROVIDER_ALREADY_LINKED` (từ `attachIdentity`).
-- **Làm thế nào** (đúng theo bảng gộp tài khoản):
-  1. `identitiesRepo.touch` theo `(provider, providerUserId)`. Có identity và `usersRepo.findById` ra user → trả user đó, `isNewUser: false`. (Có identity mà không ra user thì đi tiếp.)
-  2. Profile không có email hoặc `emailVerified` không true → `400 EMAIL_NOT_VERIFIED`.
-  3. `usersRepo.findByEmail`. Có user `existing`:
-     - Nếu `existing` **chưa** xác minh email, theo thứ tự: `usersRepo.updatePassword` về null, `usersRepo.markEmailVerified`, `sessionsRepo.revokeAllForUser` thu hồi **mọi** phiên (không chừa phiên nào).
-     - `attachIdentity(existing.id, p, tx)`.
-     - Đọc lại user bằng `findById` (vì có thể vừa đổi mật khẩu / xác minh) → trả `isNewUser: false`.
-  4. Không có: `usersRepo.create` với email của profile, `passwordHash` null, `avatarUrl` của profile, `emailVerified` true. Tên lấy `name` đã trim; rỗng thì lấy phần trước `@` của email; vẫn rỗng thì `"User"`. Rồi gọi thẳng `identitiesRepo.create` (user mới chắc chắn chưa có identity nào, không cần `attachIdentity`) → trả `isNewUser: true`.
-
-**`attachIdentity`** (private, mới)
-
-- **Nhận:** `userId` (user **có sẵn**, tìm được qua email), `p`, `tx`.
-- **Trả về:** không trả gì.
-- **Lỗi:** `409 PROVIDER_ALREADY_LINKED`.
+- **Để làm gì:** xử lý `POST /api/auth/social/google`: web gửi `idToken`, server trả `{ user, tokens, isNewUser }`.
 - **Làm thế nào:**
-  1. `identitiesRepo.listForUser(userId, tx)`.
-  2. Đã có identity cùng `provider` (tức một tài khoản Google **khác**, vì bước 1 của `findOrCreateUser` đã không tìm thấy `sub` này) → ném `409 PROVIDER_ALREADY_LINKED`.
-  3. Ngược lại `identitiesRepo.create` với `userId`, `provider`, `providerUserId`, `email` của profile.
-- **Vì sao ném lỗi ngay trong transaction?** Ở trường hợp (4), mật khẩu đã bị xoá, email đã được đánh dấu xác minh, phiên đã bị thu hồi **trước** khi gọi `attachIdentity`. Ném lỗi trong `tx` thì toàn bộ bị rollback: tài khoản giữ nguyên như chưa có gì xảy ra.
-- **Vì sao không để UNIQUE `(user_id, provider)` tự chặn?** Lỗi UNIQUE sẽ bị `loginWithProvider` hiểu nhầm là "2 request song song", chạy lại, rồi lỗi lần 2 bay ra thành 500.
+  1. `const profile = await findProvider(this.deps.providers, providerName).authenticate(body)`. Bước này gọi mạng (Google), nên để **ngoài** transaction, không giữ connection DB trong lúc chờ mạng.
+  2. `let result` rồi trong `try`: `result = await withTransaction((tx) => this.findOrCreateUser(profile, tx))`.
+  3. `catch (err)`: `!isUniqueViolation(err)` → `throw err`. Là lỗi UNIQUE → chạy lại **đúng 1 lần**: `result = await withTransaction((tx) => this.findOrCreateUser(profile, tx))` (lần 2 lỗi thì để bay ra).
+  4. Trả `{ user: toPublicUser(result.user), tokens: await startSession(result.user, client), isNewUser: result.isNewUser }`.
+- **Vì sao chạy lại?** User bấm nút Google 2 lần liền (lần đầu đăng nhập): 2 request cùng thấy "chưa có user" và cùng `INSERT`. Request thua dính lỗi UNIQUE, transaction của nó rollback. Chạy lại thì lần này nó gặp trường hợp (1): tìm thấy user request kia vừa tạo.
+
+**`private findOrCreateUser = async (p: ExternalProfile, tx: Db)` → `Promise<{ user: UserRow; isNewUser: boolean }>`**
+
+- **Để làm gì:** làm đúng bảng gộp tài khoản ở trên: từ profile Google, ra user của mình. Mọi câu SQL truyền `tx`, để lỗi ở đâu thì huỷ hết.
+- **Làm thế nào:**
+  1. **Trường hợp 1:** `const identity = await identitiesRepo.touch(p.provider, p.providerUserId, tx)`. Có → `const user = await usersRepo.findById(identity.user_id, tx)`; có user → `return { user, isNewUser: false }`. (Có identity mà không ra user thì đi tiếp.)
+  2. **Trường hợp 2:** `!p.email || !p.emailVerified` → `throw new BadRequestError("Provider account has no verified email", ErrorCode.EMAIL_NOT_VERIFIED)`.
+  3. **Trường hợp 3, 4:** `const existing = await usersRepo.findByEmail(p.email, tx)`. Có:
+     - `!existing.email_verified_at` (trường hợp 4), theo thứ tự:
+       - `await usersRepo.updatePassword(existing.id, null, tx)`: xoá mật khẩu;
+       - `await usersRepo.markEmailVerified(existing.id, tx)`;
+       - `await sessionsRepo.revokeAllForUser(existing.id, undefined, tx)`: thu hồi **mọi** phiên.
+     - `await this.attachIdentity(existing.id, p, tx)` (có thể ném `409`, xem dưới).
+     - Đọc lại `const user = await usersRepo.findById(existing.id, tx)` (vì có thể vừa xoá mật khẩu / xác minh email), `return { user, isNewUser: false }`.
+  4. **Trường hợp 5:**
+     - `const user = await usersRepo.create({ email: p.email, passwordHash: null, name, avatarUrl: p.avatarUrl, emailVerified: true }, tx)`, với `name = p.name?.trim() || p.email.split("@")[0] || "User"` (Google không có tên thì lấy phần trước `@` của email).
+     - `await identitiesRepo.create({ userId: user.id, provider: p.provider, providerUserId: p.providerUserId, email: p.email }, tx)`. Gọi thẳng `create`, không qua `attachIdentity`: user vừa tạo chắc chắn chưa có identity nào.
+     - `return { user, isNewUser: true }`.
+
+**`private attachIdentity = async (userId: string, p: ExternalProfile, tx: Db)` → `Promise<void>`**
+
+- **Để làm gì:** gắn tài khoản Google vào user **có sẵn** (tìm được qua email ở trường hợp 3/4), nhưng chặn trước trường hợp user đó đã có **1 tài khoản Google khác** (3b/4b).
+- **Làm thế nào:**
+  1. `const linked = await identitiesRepo.listForUser(userId, tx)`.
+  2. `linked.some((i) => i.provider === p.provider)` → `throw new ConflictError(`Already linked another ${p.provider} account`, ErrorCode.PROVIDER_ALREADY_LINKED)` (409). Đây chắc chắn là tài khoản Google **khác**, vì bước 1 của `findOrCreateUser` đã không tìm thấy `sub` này.
+  3. Ngược lại: `await identitiesRepo.create({ userId, provider: p.provider, providerUserId: p.providerUserId, email: p.email }, tx)`.
+- **Vì sao ném lỗi trong transaction?** Ở trường hợp 4, mật khẩu đã bị xoá, email đã đánh dấu xác minh, phiên đã thu hồi **trước** khi gọi hàm này. Ném lỗi trong `tx` thì tất cả rollback: tài khoản giữ nguyên như chưa có gì xảy ra.
+- **Vì sao không để UNIQUE `(user_id, provider)` tự chặn?** Lỗi UNIQUE sẽ bị `loginWithProvider` hiểu nhầm là "2 request song song", chạy lại, lần 2 vẫn lỗi rồi bay ra thành `500`.
 
 ### 7.8. `auth.routes.ts`
 
-Thêm `POST /social/:provider` (đặt sau `/login`, có middleware `limit` như `/login`): gọi `loginWithProvider` với tên provider lấy từ URL (ép về chuỗi), body thô và `clientInfo(req)`; trả 200 + kết quả. Route **không** parse body: provider tự validate.
+**Sửa để làm gì:** thêm route web gọi sau khi user bấm nút Google.
+
+| Route | Các bước trong handler | Trả về |
+| --- | --- | --- |
+| `POST /social/:provider` | `await service.loginWithProvider(String(req.params.provider), req.body, clientInfo(req))` | `200` + kết quả (`res.json(...)`) |
+
+- Đặt sau `/login`, gắn middleware `limit` như `/login`: `r.post("/social/:provider", limit, async (req, res) => { ... })`.
+- `:provider` là phần URL: `/social/google` → `req.params.provider = "google"`. `String(...)` ép về chuỗi.
+- Route **không** parse body bằng schema: truyền `req.body` thô, provider tự kiểm tra (7.4).
 
 ### 7.9. `me.schema.ts` + `me.service.ts` + `me.routes.ts`
 
-**`me.schema.ts`**
+**Sửa để làm gì:** màn "Tài khoản" của user: xem các cách đăng nhập, liên kết / huỷ liên kết Google, đặt mật khẩu lần đầu cho user chỉ có Google.
 
-- **`changePasswordSchema`**: `currentPassword` thành **không bắt buộc** (vẫn 1–128 ký tự nếu có). Schema không biết user có mật khẩu hay chưa, service mới biết. `newPassword` và điều kiện "mật khẩu mới khác mật khẩu cũ" giữ nguyên.
-- **`deleteAccountSchema`**: `password` cũng thành không bắt buộc.
+#### `src/modules/me/me.schema.ts`
 
-**`me.service.ts`**
+- **`export const changePasswordSchema`**: `currentPassword` thành **không bắt buộc**: `z.string().min(1).max(128).optional()`. `newPassword` và `.refine` "mật khẩu mới khác mật khẩu cũ" giữ như phase 1.
+  - **Để làm gì:** user chỉ có Google gọi `PUT /api/me/password` với body `{ "newPassword": "my-new-pass" }` (không có `currentPassword`) để **đặt mật khẩu lần đầu**.
+  - Schema không biết user có mật khẩu hay chưa (cần tra DB), nên service mới quyết định có bắt `currentPassword` hay không.
+- **`export const deleteAccountSchema`** = `z.object({ password: z.string().min(1).max(128).optional() })`.
+  - **Để làm gì:** user chỉ có Google xoá tài khoản bằng `DELETE /api/me` với body `{}`: không có mật khẩu nào để nhập.
 
-- **`MeDeps`** (export, `interface`): có `providers`. `MeService` thêm constructor nhận `deps: MeDeps` (phase 1 chưa có constructor).
-- Helper cấp module **`isUniqueViolation`**: giống bên `auth.service.ts` (lỗi có `code` `23505`), định nghĩa lại ở đây cho `linkProvider`.
-- **`getUser`** (private) giữ nguyên từ phase 1 (`404 USER_NOT_FOUND`), vẫn được `getProfile`, `changePassword`, `deleteAccount` dùng. `updateProfile`, `listSessions`, `revokeSession`, `revokeOtherSessions` không đổi.
+#### `src/modules/me/me.service.ts`
 
-**`getProfile`** (sửa)
+**`export interface MeDeps { providers: IdentityProvider[] }`**
 
-- **Trả về:** các field của `toPublicUser` (giờ có `hasPassword`) cộng thêm `identities`: mảng `{ provider, email, linkedAt }` (`linkedAt` lấy từ `created_at`).
-- **Làm thế nào:** `getUser`, rồi `identitiesRepo.listForUser`, ghép lại.
+- **Để làm gì:** `linkProvider` cần danh sách provider (giống `AuthService`) để kiểm tra `idToken` khi user bấm "Liên kết Google".
 
-**`changePassword`** (sửa)
+**`constructor(private readonly deps: MeDeps)`** (mới: từ bước này `MeService` **bắt buộc** nhận `deps`)
 
-- **Lỗi:** `404 USER_NOT_FOUND`, `401 WRONG_PASSWORD`.
+- **Để làm gì:** đưa danh sách provider vào `MeService` từ bên ngoài, đúng kiểu _dependency injection_ đã làm với `AuthService` ở phase 1 (5.7): app thật truyền `GoogleProvider`, test truyền `FakeProvider`.
 - **Làm thế nào:**
-  1. `getUser`.
-  2. User **có** mật khẩu: thiếu `currentPassword` hoặc `verifyPassword` sai → `401 WRONG_PASSWORD`.
-  3. User **không có** mật khẩu: bỏ qua kiểm tra, tức là **đặt mật khẩu lần đầu**.
-  4. Như phase 1: băm mật khẩu mới, trong `withTransaction` gọi `updatePassword` + `revokeAllForUser` (chừa phiên hiện tại).
+  1. Phase 1, `MeService` chưa có constructor. Thêm dòng đầu tiên trong class:
 
-**`deleteAccount`** (sửa): `getUser`; user có mật khẩu thì thiếu hoặc sai `password` → `401 WRONG_PASSWORD`; không có mật khẩu thì bỏ qua; rồi `usersRepo.delete`.
+     ```ts
+     // trước
+     export class MeService {
+       private getUser = async (userId: string) => { ... };
+     }
 
-**`linkProvider`** (mới)
+     // sau
+     export class MeService {
+       constructor(private readonly deps: MeDeps) {}
+       private getUser = async (userId: string) => { ... };
+     }
+     ```
 
-- **Nhận:** `userId`, `providerName` (chuỗi từ URL), `body` thô.
-- **Trả về:** profile như `getProfile`.
-- **Lỗi:** `404 UNKNOWN_PROVIDER`, `401 INVALID_PROVIDER_TOKEN`, `409 IDENTITY_IN_USE`, `409 PROVIDER_ALREADY_LINKED`.
+  2. Trong method, lấy provider bằng `this.deps.providers`.
+  3. **Chỗ phải sửa theo:** `new MeService()` không truyền gì giờ báo lỗi TypeScript. Sửa `app.ts` thành `new MeService(deps)` (7.10).
+
+**`isUniqueViolation(err)` → `boolean`** (cấp module, giống bên `auth.service.ts`): `(err as { code?: string }).code === "23505"`. Dùng trong `linkProvider`.
+
+`getUser` (private, `404 USER_NOT_FOUND`), `updateProfile`, `listSessions`, `revokeSession`, `revokeOtherSessions` không đổi.
+
+**`getProfile = async (userId)`** (sửa) → profile + `identities`
+
+- **Để làm gì:** `GET /api/me` trả thêm danh sách cách đăng nhập đã liên kết, để màn "Tài khoản" hiện "Google: an@gmail.com, liên kết ngày ..." và nút "Huỷ liên kết".
+- **Làm thế nào:**
+  1. `const user = await this.getUser(userId)`.
+  2. `const identities = await identitiesRepo.listForUser(userId)`.
+  3. `return { ...toPublicUser(user), identities: identities.map((i) => ({ provider: i.provider, email: i.email, linkedAt: i.created_at })) }`.
+
+**`changePassword = async (userId, currentSessionId, input)`** (sửa)
+
+- **Để làm gì:** `PUT /api/me/password`. User có mật khẩu → đổi mật khẩu như phase 1. User chỉ có Google → **đặt mật khẩu lần đầu**, không cần mật khẩu cũ.
+- **Làm thế nào:**
+  1. `const user = await this.getUser(userId)`.
+  2. `if (user.password_hash)`: `const ok = input.currentPassword && (await verifyPassword(input.currentPassword, user.password_hash))`. `!ok` (thiếu hoặc sai) → `throw new UnauthorizedError("Current password is incorrect", ErrorCode.WRONG_PASSWORD)`.
+  3. `password_hash` là `null` → bỏ qua bước 2.
+  4. Như phase 1: `const hash = await hashPassword(input.newPassword)`, rồi `withTransaction`: `usersRepo.updatePassword(userId, hash, tx)` + `sessionsRepo.revokeAllForUser(userId, currentSessionId, tx)`.
+
+**`deleteAccount = async (userId, input)`** (sửa)
+
+- **Để làm gì:** `DELETE /api/me`. Có mật khẩu thì vẫn bắt nhập lại; không có thì xoá luôn.
+- **Làm thế nào:** `const user = await this.getUser(userId)`; `if (user.password_hash)`: thiếu hoặc sai `input.password` → `throw new UnauthorizedError("Password is incorrect", ErrorCode.WRONG_PASSWORD)` (401); rồi `await usersRepo.delete(userId)`.
+
+**`linkProvider = async (userId: string, providerName: string, body: unknown)` → profile như `getProfile`**
+
+- **Để làm gì:** user đang đăng nhập (bằng email chẳng hạn) bấm "Liên kết Google" trên màn Tài khoản → web gọi `POST /api/me/identities/google { "idToken": "eyJ..." }`. Sau đó user đăng nhập bằng Google được, ra đúng tài khoản này. Email Google khác email tài khoản cũng được.
 - **Làm thế nào** (không dùng transaction):
-  1. `findProvider` + `authenticate(body)` → `profile`.
-  2. `identitiesRepo.find` theo `(provider, providerUserId)` → `owner`.
-  3. `owner` thuộc chính `userId` → trả `getProfile` luôn (đã liên kết rồi, không làm gì).
-  4. `owner` thuộc user khác → `409 IDENTITY_IN_USE`.
-  5. `identitiesRepo.create` với `userId`, `provider`, `providerUserId`, `email` của profile.
-  6. Nếu bước 5 lỗi:
-     - không phải `isUniqueViolation` → ném lại;
-     - là lỗi UNIQUE → gọi lại `identitiesRepo.find` để xem tài khoản này giờ thuộc ai:
-       - thuộc chính user → trả `getProfile` (một request song song vừa liên kết xong);
-       - thuộc user khác → `409 IDENTITY_IN_USE` (user khác vừa giành trước);
-       - không thuộc ai → `409 PROVIDER_ALREADY_LINKED` (dính UNIQUE `(user_id, provider)`: user đã liên kết một tài khoản **khác** cùng provider).
-  7. Trả `getProfile`.
-- **Vì sao phải `find` lại sau lỗi UNIQUE?** Bảng có 2 ràng buộc UNIQUE, lỗi `23505` không nói rõ dính cái nào. Kiểm tra ở bước 2–4 chưa đủ vì request khác có thể chen vào giữa bước 2 và bước 5.
+  1. `const profile = await findProvider(this.deps.providers, providerName).authenticate(body)`.
+  2. `const owner = await identitiesRepo.find(profile.provider, profile.providerUserId)`: Google này đã thuộc ai chưa.
+  3. `owner?.user_id === userId` → `return this.getProfile(userId)` (đã liên kết rồi, không làm gì).
+  4. `owner` thuộc user khác → `throw new ConflictError("This account is linked to another user", ErrorCode.IDENTITY_IN_USE)` (409).
+  5. Trong `try`: `await identitiesRepo.create({ userId, provider: profile.provider, providerUserId: profile.providerUserId, email: profile.email })`.
+  6. `catch (err)`:
+     - `!isUniqueViolation(err)` → `throw err`;
+     - lỗi UNIQUE → `const raced = await identitiesRepo.find(profile.provider, profile.providerUserId)` để xem Google này **giờ** thuộc ai:
+       - `raced?.user_id === userId` → `return this.getProfile(userId)` (1 request song song của chính user vừa liên kết xong);
+       - `raced` thuộc user khác → ném lại `ConflictError` với `ErrorCode.IDENTITY_IN_USE` (user khác vừa giành trước);
+       - không thuộc ai → `throw new ConflictError(`Already linked another ${profile.provider} account`, ErrorCode.PROVIDER_ALREADY_LINKED)`: dính `UNIQUE (user_id, provider)`, tức user đã liên kết **1 tài khoản Google khác**.
+  7. `return this.getProfile(userId)`.
+- **Vì sao phải `find` lại sau lỗi UNIQUE?** Bảng có 2 ràng buộc UNIQUE, lỗi `23505` không nói rõ dính cái nào. Kiểm tra ở bước 2–4 chưa đủ, vì request khác có thể chen vào giữa bước 2 và bước 5.
 
-**`unlinkProvider`** (mới)
+**`unlinkProvider = async (userId: string, provider: ProviderName)` → `Promise<void>`**
 
-- **Nhận:** `userId`, `provider` (`ProviderName`, đã validate ở route).
-- **Trả về:** không trả gì.
-- **Lỗi:** `404 USER_NOT_FOUND`, `404 IDENTITY_NOT_FOUND`, `400 LAST_LOGIN_METHOD`.
-- **Làm thế nào** (cả hàm trong `withTransaction`):
-  1. Đọc user bằng `tx.query` có `FOR UPDATE` (khoá dòng user). Không có → `404 USER_NOT_FOUND`.
-  2. `identitiesRepo.listForUser(userId, tx)`. Không có identity nào của `provider` → `404 IDENTITY_NOT_FOUND`.
-  3. Đếm số cách đăng nhập = số identity + 1 nếu user có mật khẩu. Còn ≤ 1 cách → `400 LAST_LOGIN_METHOD`.
-  4. `identitiesRepo.delete(userId, provider, tx)`.
+- **Để làm gì:** user bấm "Huỷ liên kết Google" → `DELETE /api/me/identities/google`. **Không cho** huỷ cách đăng nhập cuối cùng, kẻo user không vào được tài khoản nữa.
+- **Làm thế nào** (cả hàm trong `await withTransaction(async (tx) => { ... })`):
+  1. `const { rows } = await tx.query<UserRow>("SELECT * FROM users WHERE id = $1 FOR UPDATE", [userId])`. `FOR UPDATE` = khoá dòng user này tới khi transaction xong. `rows[0]` không có → `throw new NotFoundError("User not found", ErrorCode.USER_NOT_FOUND)`.
+  2. `const identities = await identitiesRepo.listForUser(userId, tx)`. Không có cái nào `provider` khớp → `throw new NotFoundError(`No linked ${provider} account`, ErrorCode.IDENTITY_NOT_FOUND)`.
+  3. `const methods = identities.length + (user.password_hash ? 1 : 0)`: số cách đăng nhập = số identity + 1 nếu có mật khẩu. `methods <= 1` → `throw new BadRequestError("Cannot remove your only sign-in method", ErrorCode.LAST_LOGIN_METHOD)`.
+  4. `await identitiesRepo.delete(userId, provider, tx)`.
+- **Vì sao cần `FOR UPDATE`?** User có Google + Zalo, gửi 2 request huỷ cùng lúc. Không khoá thì cả 2 đều đếm được "2 cách", cả 2 cùng xoá, user không còn cách nào đăng nhập. Có khoá thì request sau phải chờ, lúc đếm chỉ còn 1 cách → `400`.
 
-**Vì sao `unlinkProvider` cần `FOR UPDATE`?** User có Google + Zalo, gửi 2 request huỷ liên kết cùng lúc. Không khoá thì cả 2 đều đếm được "2 cách", cả 2 cùng xoá, và user không còn cách nào để đăng nhập.
+#### `src/modules/me/me.routes.ts`
 
-**`me.routes.ts`**: thêm const cấp module **`providerParam`** (cạnh `idParam`): schema zod cho `:provider`, chỉ nhận `"google"` hoặc `"zalo"`.
+Khai báo ở đầu file, cạnh `idParam`: `const providerParam = z.object({ provider: z.enum(ProviderName) })` (import `ProviderName` từ `@/modules/auth/providers/identity-provider`). Zod 4 nhận thẳng TS enum: chỉ chấp nhận các value `"google"`, `"zalo"`. URL `/identities/facebook` → `422`.
 
-| Route | Validate `:provider` | Gọi | Trả |
-| --- | --- | --- | --- |
-| `POST /identities/:provider` | `findProvider` lo (tên lấy thẳng từ URL) | `linkProvider` với body thô | 200 + profile (như `GET /me`) |
-| `DELETE /identities/:provider` | `providerParam` | `unlinkProvider` | 204 |
+| Route | Các bước trong handler | Trả về |
+| --- | --- | --- |
+| `POST /identities/:provider` | `await service.linkProvider(currentAuth(req).userId, String(req.params.provider), req.body)`. Không dùng `providerParam`: `findProvider` tự báo `404 UNKNOWN_PROVIDER` | `200` + profile (như `GET /me`) |
+| `DELETE /identities/:provider` | `await service.unlinkProvider(currentAuth(req).userId, providerParam.parse(req.params).provider)` | `204` không body |
+
+`unlinkProvider` nhận `ProviderName`, nên phải parse bằng `providerParam` để có đúng kiểu. `meRouter` viết dạng `export const meRouter = (service: MeService) => { ... }`. Cả 2 route nằm trong `meRouter`, đã có `requireAuth` cho cả router.
 
 ### 7.10. `app.ts`
 
-- `AppDeps` thêm `providers` (cạnh `mailer`, `authRateLimitMax` từ phase 1).
-- **`defaultProviders`** (hàm cấp module, không export): `GOOGLE_CLIENT_IDS` có phần tử thì tạo `GoogleProvider` với danh sách đó; không có thì trả mảng rỗng.
-- `createApp`: `providers` lấy từ `overrides` nếu có, không thì `defaultProviders()`.
-- `AuthService` nhận `deps` như cũ (giờ có `providers`); `MeService` giờ cũng nhận `deps` (phase 1 tạo không tham số).
+**Sửa để làm gì:** bật `GoogleProvider` khi env có Client ID, và truyền danh sách provider vào cả `AuthService` lẫn `MeService`.
+
+**`export interface AppDeps`**: thêm `providers: IdentityProvider[]` (cạnh `mailer`, `authRateLimitMax` của phase 1).
+
+**`const defaultProviders = ()` → `IdentityProvider[]`**
+
+- **Để làm gì:** provider nào có cấu hình trong env thì bật. Phase 4 thêm Zalo vào đây.
+- **Làm thế nào:** `const list: IdentityProvider[] = []`; `env.GOOGLE_CLIENT_IDS.length > 0` → `list.push(new GoogleProvider(env.GOOGLE_CLIENT_IDS))`; `return list`.
+
+**`export const createApp = (overrides: Partial<AppDeps> = {})`** (sửa)
+
+1. Trong `deps`, thêm `providers: overrides.providers ?? defaultProviders()`. Test truyền `providers` của nó; không truyền thì dùng bản thật.
+2. `new AuthService(deps)` giữ nguyên (giờ `deps` có `providers`).
+3. Đổi `meRouter(new MeService())` thành `meRouter(new MeService(deps))` (constructor mới ở 7.9).
 
 **Cạm bẫy:**
 
@@ -344,37 +568,46 @@ Thêm `POST /social/:provider` (đặt sau `/login`, có middleware `limit` như
 - Quên `audience` → nhận cả token cấp cho app khác.
 - Gộp theo email khi `email_verified` không phải `true` → bị chiếm tài khoản.
 - Gộp vào tài khoản chưa xác minh email mà không xoá mật khẩu → bị chiếm tài khoản (trường hợp 4).
-- Gộp theo email mà gọi thẳng `identitiesRepo.create` thay vì `attachIdentity` → user đã có tài khoản Google khác thì dính UNIQUE, bị chạy lại rồi thành 500. Kiểm tra `PROVIDER_ALREADY_LINKED` phải nằm **trong** transaction, để các bước xoá mật khẩu / thu hồi phiên trước đó được rollback.
+- Gộp theo email mà gọi thẳng `identitiesRepo.create` thay vì `attachIdentity` → user đã có tài khoản Google khác thì dính UNIQUE, bị chạy lại rồi thành `500`. Kiểm tra `PROVIDER_ALREADY_LINKED` phải nằm **trong** transaction, để các bước xoá mật khẩu / thu hồi phiên trước đó được rollback.
 - `linkProvider` coi mọi lỗi UNIQUE là `PROVIDER_ALREADY_LINKED` → báo sai khi thật ra là request song song (nên trả thành công) hoặc tài khoản vừa bị user khác giành (`IDENTITY_IN_USE`).
 - **Google chặn đăng nhập trong webview nhúng** (lỗi `disallowed_useragent`). Nút Google có thể **không chạy được bên trong Zalo Mini App**. Trong mini-app dùng Zalo (phase 4) hoặc SĐT (phase 3). Google dành cho web.
-- `verifyIdToken` cần mạng để tải khoá công khai lần đầu. Server không ra được internet thì mọi lần đăng nhập Google đều 401.
+- `verifyIdToken` cần mạng để tải khoá công khai lần đầu. Server không ra được internet thì mọi lần đăng nhập Google đều `401`.
 
 **Test:**
 
-- `tests/helpers.ts`: thêm class **`FakeProvider`** (implement `IdentityProvider`).
-  - Constructor nhận `name` (`ProviderName`).
-  - `profiles`: một `Map` từ token (chuỗi) sang profile chưa có `provider`; test tự `set` trước.
-  - `authenticate`: lấy `idToken` trong body làm key; không có trong `profiles` → `401 INVALID_PROVIDER_TOKEN`; có → trả profile kèm `provider` là `name`.
-  - `testApp` tạo thêm một `FakeProvider` tên `"google"`, truyền vào `createApp` qua `providers` (vẫn cho `overrides` ghi đè), trả thêm `google` cạnh `app`, `mailer`.
-- `tests/google-provider.test.ts` (unit, không cần DB, `verifyIdToken` giả):
-  - Payload Google đổi đúng sang `ExternalProfile` (email chữ thường); `verifyIdToken` được gọi với đúng `audience`.
-  - `verifyIdToken` ném lỗi → 401; body thiếu `idToken` → lỗi là `ZodError`.
-- `tests/google.test.ts`:
-  - Lần đầu → `isNewUser: true`, `emailVerified: true`, `hasPassword: false`, có `identities`.
-  - Lần sau → cùng user.
-  - 2 request lần đầu chạy song song → vẫn chỉ 1 user trong DB.
-  - Token sai → 401; `/social/facebook` → 404 `UNKNOWN_PROVIDER`.
-  - Google chưa xác minh email → 400 `EMAIL_NOT_VERIFIED` (từ bước 8 sửa thành: tạo user không có email).
-  - Gộp vào user email đã xác minh → cùng id, mật khẩu cũ vẫn đăng nhập được.
-  - Gộp vào user email chưa xác minh → `hasPassword: false`, mật khẩu của kẻ gian → 401, refresh token của kẻ gian → 401.
-  - User đăng ký email + mật khẩu (chưa xác minh), liên kết Google A, rồi đăng nhập bằng Google B (khác `sub`, email đã xác minh trùng email user) → 409 `PROVIDER_ALREADY_LINKED`; mật khẩu cũ vẫn đăng nhập được (đã rollback).
-  - User chỉ có Google:
-    - đăng nhập bằng mật khẩu → 401;
-    - `PUT /me/password { newPassword }` → 204, sau đó đăng nhập bằng mật khẩu được;
-    - xoá tài khoản không cần mật khẩu.
-  - Liên kết Google vào user email (email Google khác cũng được) → sau đó đăng nhập Google ra đúng user email.
-  - Google đã thuộc user khác → 409 `IDENTITY_IN_USE`.
-  - Huỷ cách duy nhất → `LAST_LOGIN_METHOD`; đặt mật khẩu xong thì huỷ được.
+**`tests/helpers.ts`:**
+
+- **`export class FakeProvider implements IdentityProvider`**: provider giả, không gọi Google.
+  - `constructor(readonly name: ProviderName)`.
+  - `readonly profiles = new Map<string, Omit<ExternalProfile, "provider">>()`: test tự `set` trước, ví dụ `google.profiles.set("tok-an", { providerUserId: "g-an", email: "an@gmail.com", emailVerified: true })`. Khi đó body `{ "idToken": "tok-an" }` = "đăng nhập bằng tài khoản Google của An".
+  - `authenticate = async (body: unknown)`: `const key = (body as { idToken?: string })?.idToken ?? ""`; `this.profiles.get(key)` không có → `throw new UnauthorizedError("Invalid token", ErrorCode.INVALID_PROVIDER_TOKEN)`; có → `return { provider: this.name, ...p }`.
+  - `FakeMailer` của phase 1 cũng viết method dạng arrow field: `send = async (msg: MailMessage) => { ... }`, `lastToken = (to: string): string => { ... }`.
+- **`export const testApp = (overrides: Partial<AppDeps> = {}) => { ... }`**: tạo thêm `const google = new FakeProvider(ProviderName.GOOGLE)`, gọi `createApp({ mailer, providers: [google], ...overrides })`, trả `{ app, mailer, google }`.
+
+**`tests/google-provider.test.ts`** (unit test, không cần DB, `verifyIdToken` giả bằng `vi.fn`):
+
+| Ca | Mong đợi |
+| --- | --- |
+| Payload `{ sub: "123", email: "An@Gmail.com", email_verified: true, name, picture }` | Ra `ExternalProfile` với email chữ thường; `verifyIdToken` được gọi với `audience: ["web-id", "android-id"]` |
+| `verifyIdToken` ném lỗi | `statusCode: 401` |
+| Body `{}` | Lỗi là `ZodError` |
+
+**`tests/google.test.ts`** (`beforeEach`: `resetDb()`, `google.profiles.clear()`, rồi `set("tok-an", ...)`). So mã lỗi bằng enum: `expect(res.body.error.code).toBe(ErrorCode.UNKNOWN_PROVIDER)`. Bảng dưới ghi chuỗi client nhận:
+
+| Ca | Mong đợi |
+| --- | --- |
+| Lần đầu đăng nhập Google | `isNewUser: true`, `emailVerified: true`, `hasPassword: false`; `/me` có `identities` |
+| Lần sau | `isNewUser: false`, cùng `user.id` |
+| 2 request lần đầu song song (`Promise.all`) | Cả 2 `200`, cùng `user.id`; DB chỉ 1 user |
+| Token sai / `/social/facebook` | `401` / `404 UNKNOWN_PROVIDER` |
+| Google `emailVerified: false` | `400 EMAIL_NOT_VERIFIED` (từ bước 8 sửa thành: tạo user không có email) |
+| Gộp vào user email **đã** xác minh | Cùng id, mật khẩu cũ vẫn đăng nhập được |
+| Gộp vào user email **chưa** xác minh | `hasPassword: false`; mật khẩu của kẻ gian → `401`; refresh token của kẻ gian → `401` |
+| User (email chưa xác minh) đã liên kết Google A, rồi đăng nhập bằng Google B mang đúng email user | `409 PROVIDER_ALREADY_LINKED`; mật khẩu cũ vẫn đăng nhập được (đã rollback) |
+| User chỉ có Google | Login mật khẩu → `401`; `PUT /me/password { newPassword }` → `204`, sau đó login mật khẩu được; `DELETE /me` với `{}` → `204` |
+| User email liên kết Google (email Google khác) | `200`; sau đó đăng nhập Google ra đúng user email |
+| Google đã thuộc user khác | `409 IDENTITY_IN_USE` |
+| Huỷ cách đăng nhập duy nhất | `LAST_LOGIN_METHOD`; đặt mật khẩu xong thì huỷ được (`204`) |
 
 **Thử với Google thật:** điền `GOOGLE_CLIENT_IDS`, làm 1 trang HTML theo mẫu client ở trên (origin `http://localhost:5173` phải nằm trong Authorized JavaScript origins), bấm đăng nhập rồi xem response.
 
@@ -388,7 +621,7 @@ Chỉ liệt kê file **mới hoặc có sửa**, nội dung là **cả file** t
 
 ## Bước 7. Đăng nhập Google
 
-Thứ tự viết: `.env.example` → `src/config/env.ts` → `migrations/003_auth_identities.sql` → `src/modules/users/users.repo.ts` → `src/modules/auth/providers/identity-provider.ts` → `src/modules/auth/providers/google.provider.ts` → `src/modules/auth/identities.repo.ts` → `src/modules/auth/auth.service.ts` → `src/modules/auth/auth.routes.ts` → `src/modules/me/me.schema.ts` → `src/modules/me/me.service.ts` → `src/modules/me/me.routes.ts` → `src/app.ts`
+Thứ tự viết: `.env.example` → `src/config/env.ts` → `src/errors.ts` → `migrations/003_auth_identities.sql` → `src/modules/users/users.repo.ts` → `src/modules/auth/providers/identity-provider.ts` → `src/modules/auth/providers/google.provider.ts` → `src/modules/auth/identities.repo.ts` → `src/modules/auth/auth.service.ts` → `src/modules/auth/auth.routes.ts` → `src/modules/me/me.schema.ts` → `src/modules/me/me.service.ts` → `src/modules/me/me.routes.ts` → `src/app.ts`
 
 **`.env.example`**
 
@@ -465,6 +698,96 @@ if (!parsed.success) {
 export const env = parsed.data;
 ```
 
+**`src/errors.ts`**
+
+```ts
+/**
+ * Mọi mã lỗi trả cho client nằm ở 1 chỗ. Client `switch` theo mã này (không theo message).
+ * Gõ sai tên (ErrorCode.EMAL_TAKEN) thì TypeScript báo lỗi ngay; gõ sai chuỗi thì không ai biết.
+ * Khai báo trước các class bên dưới vì enum không được "hoist" như function.
+ */
+export enum ErrorCode {
+  // Chung
+  APP_ERROR = "APP_ERROR",
+  VALIDATION_ERROR = "VALIDATION_ERROR",
+  INVALID_JSON = "INVALID_JSON",
+  INTERNAL_ERROR = "INTERNAL_ERROR",
+  BAD_REQUEST = "BAD_REQUEST",
+  UNAUTHORIZED = "UNAUTHORIZED",
+  FORBIDDEN = "FORBIDDEN",
+  NOT_FOUND = "NOT_FOUND",
+  CONFLICT = "CONFLICT",
+  TOO_MANY_REQUESTS = "TOO_MANY_REQUESTS",
+  // Phase 1: email + mật khẩu
+  EMAIL_TAKEN = "EMAIL_TAKEN",
+  INVALID_CREDENTIALS = "INVALID_CREDENTIALS",
+  INVALID_TOKEN = "INVALID_TOKEN",
+  USER_NOT_FOUND = "USER_NOT_FOUND",
+  INVALID_REFRESH_TOKEN = "INVALID_REFRESH_TOKEN",
+  REFRESH_TOKEN_REUSED = "REFRESH_TOKEN_REUSED",
+  SESSION_NOT_FOUND = "SESSION_NOT_FOUND",
+  WRONG_PASSWORD = "WRONG_PASSWORD",
+  EMAIL_ALREADY_VERIFIED = "EMAIL_ALREADY_VERIFIED",
+  CANNOT_CHANGE_OWN_ROLE = "CANNOT_CHANGE_OWN_ROLE",
+  // Phase 2: đăng nhập Google
+  UNKNOWN_PROVIDER = "UNKNOWN_PROVIDER",
+  INVALID_PROVIDER_TOKEN = "INVALID_PROVIDER_TOKEN",
+  EMAIL_NOT_VERIFIED = "EMAIL_NOT_VERIFIED",
+  PROVIDER_ALREADY_LINKED = "PROVIDER_ALREADY_LINKED",
+  IDENTITY_IN_USE = "IDENTITY_IN_USE",
+  IDENTITY_NOT_FOUND = "IDENTITY_NOT_FOUND",
+  LAST_LOGIN_METHOD = "LAST_LOGIN_METHOD",
+}
+
+export class AppError extends Error {
+  constructor(
+    public readonly statusCode: number,
+    message: string,
+    public readonly code: ErrorCode = ErrorCode.APP_ERROR,
+    public readonly details?: unknown,
+  ) {
+    super(message);
+    this.name = new.target.name;
+  }
+}
+
+export class BadRequestError extends AppError {
+  constructor(message = "Bad request", code: ErrorCode = ErrorCode.BAD_REQUEST) {
+    super(400, message, code);
+  }
+}
+
+export class UnauthorizedError extends AppError {
+  constructor(message = "Authentication required", code: ErrorCode = ErrorCode.UNAUTHORIZED) {
+    super(401, message, code);
+  }
+}
+
+export class ForbiddenError extends AppError {
+  constructor(message = "Forbidden", code: ErrorCode = ErrorCode.FORBIDDEN) {
+    super(403, message, code);
+  }
+}
+
+export class NotFoundError extends AppError {
+  constructor(message = "Not found", code: ErrorCode = ErrorCode.NOT_FOUND) {
+    super(404, message, code);
+  }
+}
+
+export class ConflictError extends AppError {
+  constructor(message = "Conflict", code: ErrorCode = ErrorCode.CONFLICT) {
+    super(409, message, code);
+  }
+}
+
+export class TooManyRequestsError extends AppError {
+  constructor(message = "Too many requests", code: ErrorCode = ErrorCode.TOO_MANY_REQUESTS) {
+    super(429, message, code);
+  }
+}
+```
+
 **`migrations/003_auth_identities.sql`**
 
 ```sql
@@ -490,7 +813,10 @@ CREATE TABLE auth_identities (
 ```ts
 import { type Db, pool } from "@/db/pool";
 
-export type Role = "user" | "admin";
+export enum Role {
+  USER = "user",
+  ADMIN = "admin",
+}
 
 export interface UserRow {
   id: string;
@@ -505,32 +831,30 @@ export interface UserRow {
 }
 
 /** Dạng trả cho client. Không bao giờ trả password_hash. */
-export function toPublicUser(u: UserRow) {
-  return {
-    id: u.id,
-    email: u.email,
-    emailVerified: u.email_verified_at !== null,
-    name: u.name,
-    avatarUrl: u.avatar_url,
-    role: u.role,
-    hasPassword: u.password_hash !== null,
-    createdAt: u.created_at,
-  };
-}
+export const toPublicUser = (u: UserRow) => ({
+  id: u.id,
+  email: u.email,
+  emailVerified: u.email_verified_at !== null,
+  name: u.name,
+  avatarUrl: u.avatar_url,
+  role: u.role,
+  hasPassword: u.password_hash !== null,
+  createdAt: u.created_at,
+});
 export type PublicUser = ReturnType<typeof toPublicUser>;
 
 export const usersRepo = {
-  async findById(id: string, db: Db = pool): Promise<UserRow | undefined> {
+  findById: async (id: string, db: Db = pool): Promise<UserRow | undefined> => {
     const { rows } = await db.query<UserRow>("SELECT * FROM users WHERE id = $1", [id]);
     return rows[0];
   },
 
-  async findByEmail(email: string, db: Db = pool): Promise<UserRow | undefined> {
+  findByEmail: async (email: string, db: Db = pool): Promise<UserRow | undefined> => {
     const { rows } = await db.query<UserRow>("SELECT * FROM users WHERE email = $1", [email]);
     return rows[0];
   },
 
-  async create(
+  create: async (
     input: {
       email: string;
       passwordHash: string | null;
@@ -539,7 +863,7 @@ export const usersRepo = {
       emailVerified?: boolean; // true khi provider đã xác minh email (Google)
     },
     db: Db = pool,
-  ): Promise<UserRow> {
+  ): Promise<UserRow> => {
     const { rows } = await db.query<UserRow>(
       `INSERT INTO users (email, password_hash, name, avatar_url, email_verified_at)
        VALUES ($1, $2, $3, $4, CASE WHEN $5::boolean THEN now() END)
@@ -556,10 +880,10 @@ export const usersRepo = {
   },
 
   /** Chỉ cập nhật field được truyền. `avatarUrl: null` = xoá ảnh. */
-  async updateProfile(
+  updateProfile: async (
     id: string,
     input: { name?: string; avatarUrl?: string | null },
-  ): Promise<UserRow | undefined> {
+  ): Promise<UserRow | undefined> => {
     const { rows } = await pool.query<UserRow>(
       `UPDATE users
           SET name = COALESCE($2, name),
@@ -572,7 +896,7 @@ export const usersRepo = {
     return rows[0];
   },
 
-  async updatePassword(id: string, passwordHash: string | null, db: Db = pool): Promise<void> {
+  updatePassword: async (id: string, passwordHash: string | null, db: Db = pool): Promise<void> => {
     await db.query("UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1", [
       id,
       passwordHash,
@@ -580,14 +904,14 @@ export const usersRepo = {
   },
 
   /** Gọi nhiều lần không sao: đã xác minh rồi thì giữ nguyên thời điểm cũ. */
-  async markEmailVerified(id: string, db: Db = pool): Promise<void> {
+  markEmailVerified: async (id: string, db: Db = pool): Promise<void> => {
     await db.query(
       "UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()), updated_at = now() WHERE id = $1",
       [id],
     );
   },
 
-  async setRole(id: string, role: Role): Promise<UserRow | undefined> {
+  setRole: async (id: string, role: Role): Promise<UserRow | undefined> => {
     const { rows } = await pool.query<UserRow>(
       "UPDATE users SET role = $2, updated_at = now() WHERE id = $1 RETURNING *",
       [id, role],
@@ -596,7 +920,7 @@ export const usersRepo = {
   },
 
   /** Phân trang + tìm theo email/tên. Dùng strpos thay LIKE để khỏi phải escape % và _. */
-  async list(input: { limit: number; offset: number; q?: string }) {
+  list: async (input: { limit: number; offset: number; q?: string }) => {
     const where =
       "($1::text IS NULL OR strpos(lower(email), lower($1)) > 0 OR strpos(lower(name), lower($1)) > 0)";
     const [items, total] = await Promise.all([
@@ -612,7 +936,7 @@ export const usersRepo = {
   },
 
   /** Xoá hẳn. sessions (và các bảng con sau này) tự xoá theo nhờ ON DELETE CASCADE. */
-  async delete(id: string): Promise<void> {
+  delete: async (id: string): Promise<void> => {
     await pool.query("DELETE FROM users WHERE id = $1", [id]);
   },
 };
@@ -621,9 +945,13 @@ export const usersRepo = {
 **`src/modules/auth/providers/identity-provider.ts`**
 
 ```ts
-import { NotFoundError } from "@/errors";
+import { ErrorCode, NotFoundError } from "@/errors";
 
-export type ProviderName = "google" | "zalo";
+/** Tên các provider hỗ trợ. Giá trị (chuỗi) chính là phần cuối URL: /social/google. */
+export enum ProviderName {
+  GOOGLE = "google",
+  ZALO = "zalo",
+}
 
 /** Thông tin chuẩn hoá mà mọi provider trả về, dù gốc là Google hay Zalo. */
 export interface ExternalProfile {
@@ -642,15 +970,17 @@ export interface ExternalProfile {
  */
 export interface IdentityProvider {
   readonly name: ProviderName;
-  authenticate(body: unknown): Promise<ExternalProfile>;
+  authenticate: (body: unknown) => Promise<ExternalProfile>;
 }
 
-export function findProvider(providers: IdentityProvider[], name: string): IdentityProvider {
+export const findProvider = (providers: IdentityProvider[], name: string): IdentityProvider => {
   const p = providers.find((x) => x.name === name);
   // Provider chưa cấu hình (vd thiếu GOOGLE_CLIENT_IDS) cũng coi như không tồn tại.
-  if (!p) throw new NotFoundError(`Login provider "${name}" is not available`, "UNKNOWN_PROVIDER");
+  if (!p) {
+    throw new NotFoundError(`Login provider "${name}" is not available`, ErrorCode.UNKNOWN_PROVIDER);
+  }
   return p;
-}
+};
 ```
 
 **`src/modules/auth/providers/google.provider.ts`**
@@ -658,8 +988,8 @@ export function findProvider(providers: IdentityProvider[], name: string): Ident
 ```ts
 import { OAuth2Client, type TokenPayload } from "google-auth-library";
 import { z } from "zod";
-import { UnauthorizedError } from "@/errors";
-import type { ExternalProfile, IdentityProvider } from "./identity-provider";
+import { ErrorCode, UnauthorizedError } from "@/errors";
+import { type ExternalProfile, type IdentityProvider, ProviderName } from "./identity-provider";
 
 const Body = z.object({ idToken: z.string().min(1).max(4096) });
 
@@ -677,14 +1007,14 @@ export interface GoogleTokenVerifier {
  * `aud` thuộc client ID của mình, `iss` là accounts.google.com, `exp` còn hạn.
  */
 export class GoogleProvider implements IdentityProvider {
-  readonly name = "google";
+  readonly name = ProviderName.GOOGLE;
 
   constructor(
     private readonly clientIds: string[],
     private readonly client: GoogleTokenVerifier = new OAuth2Client(),
   ) {}
 
-  async authenticate(body: unknown): Promise<ExternalProfile> {
+  authenticate = async (body: unknown): Promise<ExternalProfile> => {
     const { idToken } = Body.parse(body);
     let payload: TokenPayload | undefined;
     try {
@@ -692,19 +1022,20 @@ export class GoogleProvider implements IdentityProvider {
         await this.client.verifyIdToken({ idToken, audience: this.clientIds })
       ).getPayload();
     } catch {
-      throw new UnauthorizedError("Invalid Google token", "INVALID_PROVIDER_TOKEN");
+      throw new UnauthorizedError("Invalid Google token", ErrorCode.INVALID_PROVIDER_TOKEN);
     }
-    if (!payload?.sub)
-      throw new UnauthorizedError("Invalid Google token", "INVALID_PROVIDER_TOKEN");
+    if (!payload?.sub) {
+      throw new UnauthorizedError("Invalid Google token", ErrorCode.INVALID_PROVIDER_TOKEN);
+    }
     return {
-      provider: "google",
+      provider: ProviderName.GOOGLE,
       providerUserId: payload.sub, // dùng sub, KHÔNG dùng email làm id (email có thể đổi)
       email: payload.email?.toLowerCase(),
       emailVerified: payload.email_verified === true,
       name: payload.name,
       avatarUrl: payload.picture,
     };
-  }
+  };
 }
 ```
 
@@ -726,7 +1057,7 @@ export interface IdentityRow {
 
 export const identitiesRepo = {
   /** Tìm theo tài khoản bên ngoài, đồng thời cập nhật last_login_at. */
-  async touch(provider: ProviderName, providerUserId: string, db: Db = pool) {
+  touch: async (provider: ProviderName, providerUserId: string, db: Db = pool) => {
     const { rows } = await db.query<IdentityRow>(
       `UPDATE auth_identities SET last_login_at = now()
         WHERE provider = $1 AND provider_user_id = $2
@@ -736,7 +1067,7 @@ export const identitiesRepo = {
     return rows[0];
   },
 
-  async find(provider: ProviderName, providerUserId: string, db: Db = pool) {
+  find: async (provider: ProviderName, providerUserId: string, db: Db = pool) => {
     const { rows } = await db.query<IdentityRow>(
       "SELECT * FROM auth_identities WHERE provider = $1 AND provider_user_id = $2",
       [provider, providerUserId],
@@ -744,10 +1075,10 @@ export const identitiesRepo = {
     return rows[0];
   },
 
-  async create(
+  create: async (
     input: { userId: string; provider: ProviderName; providerUserId: string; email?: string },
     db: Db = pool,
-  ): Promise<void> {
+  ): Promise<void> => {
     await db.query(
       `INSERT INTO auth_identities (user_id, provider, provider_user_id, email)
        VALUES ($1, $2, $3, $4)`,
@@ -755,7 +1086,7 @@ export const identitiesRepo = {
     );
   },
 
-  async listForUser(userId: string, db: Db = pool): Promise<IdentityRow[]> {
+  listForUser: async (userId: string, db: Db = pool): Promise<IdentityRow[]> => {
     const { rows } = await db.query<IdentityRow>(
       "SELECT * FROM auth_identities WHERE user_id = $1 ORDER BY created_at",
       [userId],
@@ -763,7 +1094,7 @@ export const identitiesRepo = {
     return rows;
   },
 
-  async delete(userId: string, provider: ProviderName, db: Db = pool): Promise<boolean> {
+  delete: async (userId: string, provider: ProviderName, db: Db = pool): Promise<boolean> => {
     const { rowCount } = await db.query(
       "DELETE FROM auth_identities WHERE user_id = $1 AND provider = $2",
       [userId, provider],
@@ -778,7 +1109,13 @@ export const identitiesRepo = {
 ```ts
 import { logger } from "@/config/logger";
 import { type Db, withTransaction } from "@/db/pool";
-import { BadRequestError, ConflictError, TooManyRequestsError, UnauthorizedError } from "@/errors";
+import {
+  BadRequestError,
+  ConflictError,
+  ErrorCode,
+  TooManyRequestsError,
+  UnauthorizedError,
+} from "@/errors";
 import { randomToken, sha256 } from "@/lib/crypto";
 import type { Mailer, MailMessage } from "@/lib/mailer";
 import { DUMMY_PASSWORD_HASH, hashPassword, verifyPassword } from "@/lib/password";
@@ -793,7 +1130,7 @@ import {
 } from "./providers/identity-provider";
 import { type ClientInfo, startSession } from "./session.service";
 import { sessionsRepo } from "./sessions.repo";
-import { userTokensRepo } from "./user-tokens.repo";
+import { TokenPurpose, userTokensRepo } from "./user-tokens.repo";
 
 const PG_UNIQUE_VIOLATION = "23505";
 const isUniqueViolation = (err: unknown) => (err as { code?: string }).code === PG_UNIQUE_VIOLATION;
@@ -809,22 +1146,23 @@ export interface AuthDeps {
 export class AuthService {
   constructor(private readonly deps: AuthDeps) {}
 
-  async register(input: RegisterInput, client: ClientInfo) {
+  register = async (input: RegisterInput, client: ClientInfo) => {
     const passwordHash = await hashPassword(input.password);
     let user: UserRow;
     try {
       user = await usersRepo.create({ email: input.email, passwordHash, name: input.name });
     } catch (err) {
       // Dựa vào UNIQUE của DB (an toàn khi 2 request đăng ký cùng lúc), không check-rồi-insert.
-      if (isUniqueViolation(err))
-        throw new ConflictError("Email already registered", "EMAIL_TAKEN");
+      if (isUniqueViolation(err)) {
+        throw new ConflictError("Email already registered", ErrorCode.EMAIL_TAKEN);
+      }
       throw err;
     }
     await this.sendVerification(user);
     return { user: toPublicUser(user), tokens: await startSession(user, client) };
-  }
+  };
 
-  async login(input: LoginInput, client: ClientInfo) {
+  login = async (input: LoginInput, client: ClientInfo) => {
     const user = await usersRepo.findByEmail(input.email);
     // Không có user / user chưa đặt mật khẩu vẫn băm 1 lần -> thời gian trả lời như sai mật khẩu.
     const ok = await verifyPassword(
@@ -833,14 +1171,14 @@ export class AuthService {
     );
     // Cùng 1 lỗi cho mọi trường hợp: không cho biết email nào đã đăng ký.
     if (!user?.password_hash || !ok) {
-      throw new UnauthorizedError("Invalid email or password", "INVALID_CREDENTIALS");
+      throw new UnauthorizedError("Invalid email or password", ErrorCode.INVALID_CREDENTIALS);
     }
     return { user: toPublicUser(user), tokens: await startSession(user, client) };
-  }
+  };
 
   // ---------- Đăng nhập bằng provider bên ngoài (Google, Zalo...) ----------
 
-  async loginWithProvider(providerName: string, body: unknown, client: ClientInfo) {
+  loginWithProvider = async (providerName: string, body: unknown, client: ClientInfo) => {
     const profile = await findProvider(this.deps.providers, providerName).authenticate(body);
     let result: { user: UserRow; isNewUser: boolean };
     try {
@@ -855,17 +1193,17 @@ export class AuthService {
       tokens: await startSession(result.user, client),
       isNewUser: result.isNewUser,
     };
-  }
+  };
 
   /**
    * 1. Đã liên kết -> trả user đó.
    * 2. Email (đã được provider xác minh) trùng user có sẵn -> liên kết vào user đó.
    * 3. Không thì tạo user mới.
    */
-  private async findOrCreateUser(
+  private findOrCreateUser = async (
     p: ExternalProfile,
     tx: Db,
-  ): Promise<{ user: UserRow; isNewUser: boolean }> {
+  ): Promise<{ user: UserRow; isNewUser: boolean }> => {
     const identity = await identitiesRepo.touch(p.provider, p.providerUserId, tx);
     if (identity) {
       const user = await usersRepo.findById(identity.user_id, tx);
@@ -875,7 +1213,10 @@ export class AuthService {
     // Chỉ gộp theo email khi provider XÁC NHẬN email. Không thì ai cũng tạo được
     // 1 tài khoản Google/Zalo "giả" mang email của nạn nhân để chiếm tài khoản.
     if (!p.email || !p.emailVerified) {
-      throw new BadRequestError("Provider account has no verified email", "EMAIL_NOT_VERIFIED");
+      throw new BadRequestError(
+        "Provider account has no verified email",
+        ErrorCode.EMAIL_NOT_VERIFIED,
+      );
     }
 
     const existing = await usersRepo.findByEmail(p.email, tx);
@@ -907,56 +1248,57 @@ export class AuthService {
       tx,
     );
     return { user, isNewUser: true };
-  }
+  };
 
   /**
    * Gắn tài khoản provider vào user CÓ SẴN (gộp theo email / SĐT).
    * User đó đã liên kết 1 tài khoản KHÁC cùng provider -> 409, không để UNIQUE (user_id, provider)
    * nổ thành 500. Ném lỗi trong transaction nên mọi thay đổi trước đó đều bị rollback.
    */
-  private async attachIdentity(userId: string, p: ExternalProfile, tx: Db) {
+  private attachIdentity = async (userId: string, p: ExternalProfile, tx: Db) => {
     const linked = await identitiesRepo.listForUser(userId, tx);
     if (linked.some((i) => i.provider === p.provider)) {
       throw new ConflictError(
         `Already linked another ${p.provider} account`,
-        "PROVIDER_ALREADY_LINKED",
+        ErrorCode.PROVIDER_ALREADY_LINKED,
       );
     }
     await identitiesRepo.create(
       { userId, provider: p.provider, providerUserId: p.providerUserId, email: p.email },
       tx,
     );
-  }
+  };
 
   // ---------- Xác minh email ----------
 
-  async verifyEmail(token: string) {
-    const userId = await userTokensRepo.consume(sha256(token), "verify_email");
-    if (!userId) throw new BadRequestError("Invalid or expired link", "INVALID_TOKEN");
+  verifyEmail = async (token: string) => {
+    const userId = await userTokensRepo.consume(sha256(token), TokenPurpose.VERIFY_EMAIL);
+    if (!userId) throw new BadRequestError("Invalid or expired link", ErrorCode.INVALID_TOKEN);
     await usersRepo.markEmailVerified(userId);
-  }
+  };
 
-  async resendVerification(userId: string) {
+  resendVerification = async (userId: string) => {
     const user = await usersRepo.findById(userId);
     if (!user) throw new UnauthorizedError();
     if (user.email_verified_at) {
-      throw new BadRequestError("Email already verified", "EMAIL_ALREADY_VERIFIED");
+      throw new BadRequestError("Email already verified", ErrorCode.EMAIL_ALREADY_VERIFIED);
     }
-    const last = await userTokensRepo.lastCreatedAt(userId, "verify_email");
+    const last = await userTokensRepo.lastCreatedAt(userId, TokenPurpose.VERIFY_EMAIL);
     if (last && Date.now() - last.getTime() < RESEND_COOLDOWN_MS) {
       throw new TooManyRequestsError("Please wait before requesting another email");
     }
     await this.sendVerification(user);
-  }
+  };
 
-  private async sendVerification(user: UserRow) {
+  private sendVerification = async (user: UserRow) => {
     const token = randomToken();
     await withTransaction(async (tx) => {
-      await userTokensRepo.invalidateAll(user.id, "verify_email", tx); // link cũ hết hiệu lực
+      // link cũ hết hiệu lực
+      await userTokensRepo.invalidateAll(user.id, TokenPurpose.VERIFY_EMAIL, tx);
       await userTokensRepo.create(
         {
           userId: user.id,
-          purpose: "verify_email",
+          purpose: TokenPurpose.VERIFY_EMAIL,
           tokenHash: sha256(token),
           ttlMinutes: VERIFY_TTL_MINUTES,
         },
@@ -964,21 +1306,21 @@ export class AuthService {
       );
     });
     this.sendInBackground(verifyEmailMessage(user.email, user.name, token));
-  }
+  };
 
   // ---------- Quên / đặt lại mật khẩu ----------
 
   /** Luôn "thành công" dù email có tồn tại hay không: không cho dò email đã đăng ký. */
-  async forgotPassword(email: string) {
+  forgotPassword = async (email: string) => {
     const user = await usersRepo.findByEmail(email);
     if (!user) return;
     const token = randomToken();
     await withTransaction(async (tx) => {
-      await userTokensRepo.invalidateAll(user.id, "reset_password", tx);
+      await userTokensRepo.invalidateAll(user.id, TokenPurpose.RESET_PASSWORD, tx);
       await userTokensRepo.create(
         {
           userId: user.id,
-          purpose: "reset_password",
+          purpose: TokenPurpose.RESET_PASSWORD,
           tokenHash: sha256(token),
           ttlMinutes: RESET_TTL_MINUTES,
         },
@@ -986,31 +1328,35 @@ export class AuthService {
       );
     });
     this.sendInBackground(resetPasswordMessage(user.email, user.name, token));
-  }
+  };
 
-  async resetPassword(input: ResetPasswordInput) {
+  resetPassword = async (input: ResetPasswordInput) => {
     const hash = await hashPassword(input.newPassword);
     await withTransaction(async (tx) => {
-      const userId = await userTokensRepo.consume(sha256(input.token), "reset_password", tx);
-      if (!userId) throw new BadRequestError("Invalid or expired link", "INVALID_TOKEN");
+      const userId = await userTokensRepo.consume(
+        sha256(input.token),
+        TokenPurpose.RESET_PASSWORD,
+        tx,
+      );
+      if (!userId) throw new BadRequestError("Invalid or expired link", ErrorCode.INVALID_TOKEN);
       await usersRepo.updatePassword(userId, hash, tx);
       // Mở được link trong hộp thư = chứng minh sở hữu email.
       await usersRepo.markEmailVerified(userId, tx);
       // Có thể kẻ gian đang đăng nhập bằng mật khẩu cũ -> đá ra hết.
       await sessionsRepo.revokeAllForUser(userId, undefined, tx);
     });
-  }
+  };
 
   /**
    * Không await việc gửi mail:
    * - SMTP chậm không làm chậm API;
    * - forgot-password trả lời nhanh như nhau dù email có tồn tại hay không.
    */
-  private sendInBackground(msg: MailMessage) {
+  private sendInBackground = (msg: MailMessage) => {
     this.deps.mailer
       .send(msg)
       .catch((err) => logger.error({ err, to: msg.to }, "Send mail failed"));
-  }
+  };
 }
 ```
 
@@ -1031,7 +1377,7 @@ import {
 import type { AuthService } from "./auth.service";
 import { endSession, refreshSession } from "./session.service";
 
-export function authRouter(service: AuthService, opts: { rateLimitMax: number }) {
+export const authRouter = (service: AuthService, opts: { rateLimitMax: number }) => {
   const r = Router();
   // Tạo trong hàm (không phải biến module): mỗi app có bộ đếm riêng, test không ảnh hưởng nhau.
   const limit = authRateLimit(opts.rateLimitMax);
@@ -1084,7 +1430,7 @@ export function authRouter(service: AuthService, opts: { rateLimitMax: number })
   });
 
   return r;
-}
+};
 ```
 
 **`src/modules/me/me.schema.ts`**
@@ -1132,7 +1478,13 @@ export type DeleteAccountInput = z.infer<typeof deleteAccountSchema>;
 
 ```ts
 import { withTransaction } from "@/db/pool";
-import { BadRequestError, ConflictError, NotFoundError, UnauthorizedError } from "@/errors";
+import {
+  BadRequestError,
+  ConflictError,
+  ErrorCode,
+  NotFoundError,
+  UnauthorizedError,
+} from "@/errors";
 import { hashPassword, verifyPassword } from "@/lib/password";
 import { identitiesRepo } from "@/modules/auth/identities.repo";
 import {
@@ -1153,15 +1505,15 @@ const isUniqueViolation = (err: unknown) => (err as { code?: string }).code === 
 export class MeService {
   constructor(private readonly deps: MeDeps) {}
 
-  private async getUser(userId: string): Promise<UserRow> {
+  private getUser = async (userId: string): Promise<UserRow> => {
     const user = await usersRepo.findById(userId);
     // Token còn hạn nhưng user đã bị xoá.
-    if (!user) throw new NotFoundError("User not found", "USER_NOT_FOUND");
+    if (!user) throw new NotFoundError("User not found", ErrorCode.USER_NOT_FOUND);
     return user;
-  }
+  };
 
   /** Profile + các cách đăng nhập đã liên kết (để màn "Tài khoản" hiện nút Liên kết/Huỷ). */
-  async getProfile(userId: string) {
+  getProfile = async (userId: string) => {
     const user = await this.getUser(userId);
     const identities = await identitiesRepo.listForUser(userId);
     return {
@@ -1172,50 +1524,52 @@ export class MeService {
         linkedAt: i.created_at,
       })),
     };
-  }
+  };
 
-  async updateProfile(userId: string, input: UpdateProfileInput) {
+  updateProfile = async (userId: string, input: UpdateProfileInput) => {
     const user = await usersRepo.updateProfile(userId, input);
-    if (!user) throw new NotFoundError("User not found", "USER_NOT_FOUND");
+    if (!user) throw new NotFoundError("User not found", ErrorCode.USER_NOT_FOUND);
     return toPublicUser(user);
-  }
+  };
 
   /**
    * Có mật khẩu: bắt nhập đúng mật khẩu cũ. Chưa có (user Google): đặt mật khẩu lần đầu.
    * Xong thì đăng xuất mọi thiết bị khác (phòng trường hợp mật khẩu cũ đã lộ).
    */
-  async changePassword(userId: string, currentSessionId: string, input: ChangePasswordInput) {
+  changePassword = async (userId: string, currentSessionId: string, input: ChangePasswordInput) => {
     const user = await this.getUser(userId);
     if (user.password_hash) {
       const ok =
         input.currentPassword && (await verifyPassword(input.currentPassword, user.password_hash));
-      if (!ok) throw new UnauthorizedError("Current password is incorrect", "WRONG_PASSWORD");
+      if (!ok) {
+        throw new UnauthorizedError("Current password is incorrect", ErrorCode.WRONG_PASSWORD);
+      }
     }
     const hash = await hashPassword(input.newPassword);
     await withTransaction(async (tx) => {
       await usersRepo.updatePassword(userId, hash, tx);
       await sessionsRepo.revokeAllForUser(userId, currentSessionId, tx);
     });
-  }
+  };
 
   /** Xoá tài khoản. Có mật khẩu thì bắt nhập lại: ai cầm được access token cũng không xoá được. */
-  async deleteAccount(userId: string, input: DeleteAccountInput) {
+  deleteAccount = async (userId: string, input: DeleteAccountInput) => {
     const user = await this.getUser(userId);
     if (user.password_hash) {
       const ok = input.password && (await verifyPassword(input.password, user.password_hash));
-      if (!ok) throw new UnauthorizedError("Password is incorrect", "WRONG_PASSWORD");
+      if (!ok) throw new UnauthorizedError("Password is incorrect", ErrorCode.WRONG_PASSWORD);
     }
     await usersRepo.delete(userId);
-  }
+  };
 
   // ---------- Liên kết Google/Zalo khi đang đăng nhập ----------
 
-  async linkProvider(userId: string, providerName: string, body: unknown) {
+  linkProvider = async (userId: string, providerName: string, body: unknown) => {
     const profile = await findProvider(this.deps.providers, providerName).authenticate(body);
     const owner = await identitiesRepo.find(profile.provider, profile.providerUserId);
     if (owner?.user_id === userId) return this.getProfile(userId); // đã liên kết rồi
     if (owner) {
-      throw new ConflictError("This account is linked to another user", "IDENTITY_IN_USE");
+      throw new ConflictError("This account is linked to another user", ErrorCode.IDENTITY_IN_USE);
     }
     try {
       await identitiesRepo.create({
@@ -1230,42 +1584,48 @@ export class MeService {
       const raced = await identitiesRepo.find(profile.provider, profile.providerUserId);
       if (raced?.user_id === userId) return this.getProfile(userId); // request song song vừa liên kết
       if (raced) {
-        throw new ConflictError("This account is linked to another user", "IDENTITY_IN_USE");
+        throw new ConflictError(
+          "This account is linked to another user",
+          ErrorCode.IDENTITY_IN_USE,
+        );
       }
       // UNIQUE (user_id, provider): user đã liên kết 1 tài khoản khác cùng provider.
       throw new ConflictError(
         `Already linked another ${profile.provider} account`,
-        "PROVIDER_ALREADY_LINKED",
+        ErrorCode.PROVIDER_ALREADY_LINKED,
       );
     }
     return this.getProfile(userId);
-  }
+  };
 
   /** Không cho huỷ cách đăng nhập cuối cùng, kẻo user không vào được tài khoản nữa. */
-  async unlinkProvider(userId: string, provider: ProviderName) {
+  unlinkProvider = async (userId: string, provider: ProviderName) => {
     await withTransaction(async (tx) => {
       // FOR UPDATE: 2 request huỷ liên kết song song không cùng lọt qua được bước đếm.
       const { rows } = await tx.query<UserRow>("SELECT * FROM users WHERE id = $1 FOR UPDATE", [
         userId,
       ]);
       const user = rows[0];
-      if (!user) throw new NotFoundError("User not found", "USER_NOT_FOUND");
+      if (!user) throw new NotFoundError("User not found", ErrorCode.USER_NOT_FOUND);
       const identities = await identitiesRepo.listForUser(userId, tx);
       if (!identities.some((i) => i.provider === provider)) {
-        throw new NotFoundError(`No linked ${provider} account`, "IDENTITY_NOT_FOUND");
+        throw new NotFoundError(`No linked ${provider} account`, ErrorCode.IDENTITY_NOT_FOUND);
       }
       const methods = identities.length + (user.password_hash ? 1 : 0);
       if (methods <= 1) {
-        throw new BadRequestError("Cannot remove your only sign-in method", "LAST_LOGIN_METHOD");
+        throw new BadRequestError(
+          "Cannot remove your only sign-in method",
+          ErrorCode.LAST_LOGIN_METHOD,
+        );
       }
       await identitiesRepo.delete(userId, provider, tx);
     });
-  }
+  };
 
   // ---------- Thiết bị ----------
 
   /** Danh sách thiết bị đang đăng nhập. `current: true` = thiết bị đang gọi API. */
-  async listSessions(userId: string, currentSessionId: string) {
+  listSessions = async (userId: string, currentSessionId: string) => {
     const rows = await sessionsRepo.listActive(userId);
     return rows.map((s) => ({
       id: s.id,
@@ -1275,17 +1635,17 @@ export class MeService {
       lastUsedAt: s.last_used_at,
       current: s.id === currentSessionId,
     }));
-  }
+  };
 
-  async revokeSession(userId: string, sessionId: string) {
+  revokeSession = async (userId: string, sessionId: string) => {
     if (!(await sessionsRepo.revoke(sessionId, userId))) {
-      throw new NotFoundError("Session not found", "SESSION_NOT_FOUND");
+      throw new NotFoundError("Session not found", ErrorCode.SESSION_NOT_FOUND);
     }
-  }
+  };
 
-  async revokeOtherSessions(userId: string, currentSessionId: string) {
-    return { revoked: await sessionsRepo.revokeAllForUser(userId, currentSessionId) };
-  }
+  revokeOtherSessions = async (userId: string, currentSessionId: string) => ({
+    revoked: await sessionsRepo.revokeAllForUser(userId, currentSessionId),
+  });
 }
 ```
 
@@ -1295,13 +1655,14 @@ export class MeService {
 import { Router } from "express";
 import { z } from "zod";
 import { currentAuth, requireAuth } from "@/middleware/auth";
+import { ProviderName } from "@/modules/auth/providers/identity-provider";
 import { changePasswordSchema, deleteAccountSchema, updateProfileSchema } from "./me.schema";
 import type { MeService } from "./me.service";
 
 const idParam = z.object({ id: z.uuid() });
-const providerParam = z.object({ provider: z.enum(["google", "zalo"]) });
+const providerParam = z.object({ provider: z.enum(ProviderName) });
 
-export function meRouter(service: MeService) {
+export const meRouter = (service: MeService) => {
   const r = Router();
   r.use(requireAuth); // mọi route /me đều cần đăng nhập
 
@@ -1353,7 +1714,7 @@ export function meRouter(service: MeService) {
   });
 
   return r;
-}
+};
 ```
 
 **`src/app.ts`**
@@ -1382,13 +1743,13 @@ export interface AppDeps {
 }
 
 /** Provider nào có cấu hình trong env thì bật. */
-function defaultProviders(): IdentityProvider[] {
+const defaultProviders = (): IdentityProvider[] => {
   const list: IdentityProvider[] = [];
   if (env.GOOGLE_CLIENT_IDS.length > 0) list.push(new GoogleProvider(env.GOOGLE_CLIENT_IDS));
   return list;
-}
+};
 
-export function createApp(overrides: Partial<AppDeps> = {}) {
+export const createApp = (overrides: Partial<AppDeps> = {}) => {
   const deps: AppDeps = {
     mailer: overrides.mailer ?? new SmtpMailer(),
     authRateLimitMax: overrides.authRateLimitMax ?? env.AUTH_RATE_LIMIT_MAX,
@@ -1411,7 +1772,7 @@ export function createApp(overrides: Partial<AppDeps> = {}) {
   app.use(notFoundHandler);
   app.use(errorHandler);
   return app;
-}
+};
 ```
 
 <details><summary><code>tests/helpers.ts</code></summary>
@@ -1420,11 +1781,11 @@ export function createApp(overrides: Partial<AppDeps> = {}) {
 import request from "supertest";
 import { type AppDeps, createApp } from "@/app";
 import { pool } from "@/db/pool";
-import { UnauthorizedError } from "@/errors";
+import { ErrorCode, UnauthorizedError } from "@/errors";
 import type { Mailer, MailMessage } from "@/lib/mailer";
-import type {
-  ExternalProfile,
-  IdentityProvider,
+import {
+  type ExternalProfile,
+  type IdentityProvider,
   ProviderName,
 } from "@/modules/auth/providers/identity-provider";
 
@@ -1433,16 +1794,18 @@ type App = ReturnType<typeof createApp>;
 /** Mailer giả: lưu thư vào mảng thay vì gửi. */
 export class FakeMailer implements Mailer {
   readonly sent: MailMessage[] = [];
-  async send(msg: MailMessage) {
+
+  send = async (msg: MailMessage) => {
     this.sent.push(msg);
-  }
+  };
+
   /** Lấy token trong link của thư gần nhất gửi tới `to`. */
-  lastToken(to: string): string {
+  lastToken = (to: string): string => {
     const msg = this.sent.filter((m) => m.to === to).at(-1);
     const token = msg?.text.match(/token=([\w-]+)/)?.[1];
     if (!token) throw new Error(`no token mailed to ${to}`);
     return token;
-  }
+  };
 }
 
 /**
@@ -1451,29 +1814,31 @@ export class FakeMailer implements Mailer {
  */
 export class FakeProvider implements IdentityProvider {
   readonly profiles = new Map<string, Omit<ExternalProfile, "provider">>();
+
   constructor(readonly name: ProviderName) {}
-  async authenticate(body: unknown): Promise<ExternalProfile> {
+
+  authenticate = async (body: unknown): Promise<ExternalProfile> => {
     const key = (body as { idToken?: string })?.idToken ?? "";
     const p = this.profiles.get(key);
-    if (!p) throw new UnauthorizedError("Invalid token", "INVALID_PROVIDER_TOKEN");
+    if (!p) throw new UnauthorizedError("Invalid token", ErrorCode.INVALID_PROVIDER_TOKEN);
     return { provider: this.name, ...p };
-  }
+  };
 }
 
-export function testApp(overrides: Partial<AppDeps> = {}) {
+export const testApp = (overrides: Partial<AppDeps> = {}) => {
   const mailer = new FakeMailer();
-  const google = new FakeProvider("google");
+  const google = new FakeProvider(ProviderName.GOOGLE);
   const app = createApp({ mailer, providers: [google], ...overrides });
   return { app, mailer, google };
-}
+};
 
 /** Xoá sạch dữ liệu giữa các test. CASCADE xoá luôn bảng con. */
-export async function resetDb() {
+export const resetDb = async () => {
   await pool.query("TRUNCATE users CASCADE");
-}
+};
 
 let seq = 0;
-export async function registerUser(app: App, overrides: Record<string, string> = {}) {
+export const registerUser = async (app: App, overrides: Record<string, string> = {}) => {
   seq += 1;
   const body = {
     email: `user${seq}@example.com`,
@@ -1489,16 +1854,16 @@ export async function registerUser(app: App, overrides: Record<string, string> =
     tokens: res.body.tokens,
     bearer: `Bearer ${res.body.tokens.accessToken}`,
   };
-}
+};
 
 /** Cấp quyền admin trực tiếp trong DB rồi refresh để access token mang role mới. */
-export async function makeAdmin(app: App, u: Awaited<ReturnType<typeof registerUser>>) {
+export const makeAdmin = async (app: App, u: Awaited<ReturnType<typeof registerUser>>) => {
   await pool.query("UPDATE users SET role = 'admin' WHERE id = $1", [u.user.id]);
   const res = await request(app)
     .post("/api/auth/refresh")
     .send({ refreshToken: u.tokens.refreshToken });
   return `Bearer ${res.body.tokens.accessToken}`;
-}
+};
 ```
 
 </details>
@@ -1510,6 +1875,7 @@ import type { TokenPayload } from "google-auth-library";
 import { describe, expect, it, vi } from "vitest";
 import { ZodError } from "zod";
 import { GoogleProvider, type GoogleTokenVerifier } from "@/modules/auth/providers/google.provider";
+import { ProviderName } from "@/modules/auth/providers/identity-provider";
 
 const verifier = (payload: Partial<TokenPayload> | Error): GoogleTokenVerifier => ({
   verifyIdToken: vi.fn(async () => {
@@ -1529,7 +1895,7 @@ describe("GoogleProvider", () => {
     });
     const p = new GoogleProvider(["web-id", "android-id"], v);
     expect(await p.authenticate({ idToken: "t" })).toEqual({
-      provider: "google",
+      provider: ProviderName.GOOGLE,
       providerUserId: "123",
       email: "an@gmail.com",
       emailVerified: true,
@@ -1563,6 +1929,8 @@ import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { migrate } from "@/db/migrate";
 import { pool } from "@/db/pool";
+import { ErrorCode } from "@/errors";
+import { ProviderName } from "@/modules/auth/providers/identity-provider";
 import { registerUser, resetDb, testApp } from "./helpers";
 
 const { app, google, mailer } = testApp();
@@ -1601,7 +1969,7 @@ describe("đăng nhập Google", () => {
       .get("/api/me")
       .set("Authorization", `Bearer ${res.body.tokens.accessToken}`);
     expect(me.body.identities).toEqual([
-      { provider: "google", email: "an@gmail.com", linkedAt: expect.any(String) },
+      { provider: ProviderName.GOOGLE, email: "an@gmail.com", linkedAt: expect.any(String) },
     ]);
   });
 
@@ -1625,7 +1993,7 @@ describe("đăng nhập Google", () => {
     expect((await googleLogin("rac")).status).toBe(401);
     const res = await request(app).post("/api/auth/social/facebook").send({});
     expect(res.status).toBe(404);
-    expect(res.body.error.code).toBe("UNKNOWN_PROVIDER");
+    expect(res.body.error.code).toBe(ErrorCode.UNKNOWN_PROVIDER);
   });
 
   it("Google không xác minh email -> 400 EMAIL_NOT_VERIFIED", async () => {
@@ -1636,7 +2004,7 @@ describe("đăng nhập Google", () => {
     });
     const res = await googleLogin("tok-unverified");
     expect(res.status).toBe(400);
-    expect(res.body.error.code).toBe("EMAIL_NOT_VERIFIED");
+    expect(res.body.error.code).toBe(ErrorCode.EMAIL_NOT_VERIFIED);
   });
 });
 
@@ -1681,7 +2049,7 @@ describe("gộp với tài khoản email có sẵn", () => {
     // Tài khoản Google B (sub khác) mang đúng email của user.
     const res = await googleLogin("tok-an");
     expect(res.status).toBe(409);
-    expect(res.body.error.code).toBe("PROVIDER_ALREADY_LINKED");
+    expect(res.body.error.code).toBe(ErrorCode.PROVIDER_ALREADY_LINKED);
     expect((await login(u.email, u.password)).status).toBe(200);
   });
 });
@@ -1717,7 +2085,7 @@ describe("liên kết / huỷ liên kết", () => {
       .set("Authorization", u.bearer)
       .send({ idToken: "tok-an" });
     expect(res.status).toBe(200);
-    expect(res.body.identities[0].provider).toBe("google");
+    expect(res.body.identities[0].provider).toBe(ProviderName.GOOGLE);
     expect((await googleLogin("tok-an")).body.user.id).toBe(u.user.id);
   });
 
@@ -1729,7 +2097,7 @@ describe("liên kết / huỷ liên kết", () => {
       .set("Authorization", u.bearer)
       .send({ idToken: "tok-an" });
     expect(res.status).toBe(409);
-    expect(res.body.error.code).toBe("IDENTITY_IN_USE");
+    expect(res.body.error.code).toBe(ErrorCode.IDENTITY_IN_USE);
   });
 
   it("không huỷ được cách đăng nhập duy nhất; có mật khẩu rồi thì huỷ được", async () => {
@@ -1738,7 +2106,7 @@ describe("liên kết / huỷ liên kết", () => {
     const blocked = await request(app)
       .delete("/api/me/identities/google")
       .set("Authorization", bearer);
-    expect(blocked.body.error.code).toBe("LAST_LOGIN_METHOD");
+    expect(blocked.body.error.code).toBe(ErrorCode.LAST_LOGIN_METHOD);
     await request(app)
       .put("/api/me/password")
       .set("Authorization", bearer)

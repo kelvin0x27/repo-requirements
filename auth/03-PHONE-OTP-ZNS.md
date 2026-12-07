@@ -24,12 +24,18 @@ Cần làm xong [Phase 1](01-SETUP-EMAIL-PASSWORD.md) và [Phase 2](02-GOOGLE.md
 
 # PHẦN 1. HƯỚNG DẪN TỰ LÀM
 
+Phần này **không có code đáp án**, chỉ mô tả. Mỗi file mở đầu bằng **File này để làm gì**. Mỗi hàm ghi `tên(tham số) → kiểu trả về`, rồi **Để làm gì** (dùng ở route / thao tác nào của user) và **Làm thế nào** (từng bước, gọi hàm nào). Bí quá thì mở [Phần 2](#p2-b8).
+
+**Quy ước code:** mọi hàm viết dạng arrow function (`const f = () => {}`, hàm trong object `f: () => {}`, method trong class `f = () => {}`); giá trị chuỗi dùng ở nhiều chỗ (mã lỗi, purpose, provider...) khai báo bằng `enum`.
+
 ## ZNS là gì, chuẩn bị gì
 
-**ZNS** (Zalo Notification Service, tài liệu mới gọi là **ZBS**) gửi tin nhắn **theo mẫu đã duyệt** từ Official Account (OA) tới **SĐT có tài khoản Zalo**. Rẻ hơn SMS brandname, nhưng có giới hạn:
+**Bài toán:** user gõ SĐT `0912345678` trên app → server gửi 1 mã 6 số tới SĐT đó → user gõ lại mã → server biết user đúng là chủ SĐT, cho đăng nhập. Mã này gọi là **OTP** (One-Time Password: mật khẩu dùng 1 lần, sống vài phút).
+
+Gửi mã tới SĐT bằng cách nào? Phase này dùng **ZNS** (Zalo Notification Service, tài liệu mới gọi là **ZBS**): gửi tin nhắn Zalo **theo mẫu đã duyệt** từ **Official Account (OA)** của công ty (trang Zalo chính thức của doanh nghiệp) tới **SĐT có tài khoản Zalo**. Rẻ hơn SMS brandname, nhưng có giới hạn:
 
 - SĐT **không có Zalo** thì không nhận được tin (lỗi `-118`).
-- Nội dung phải theo template đã được Zalo duyệt.
+- Nội dung phải theo **template** (mẫu tin) đã được Zalo duyệt. Server chỉ điền mã vào chỗ trống.
 - Mỗi tin tốn tiền, có quota theo ngày.
 
 **Chuẩn bị (làm một lần, bằng tay, cần tài khoản doanh nghiệp):**
@@ -48,7 +54,11 @@ Cần làm xong [Phase 1](01-SETUP-EMAIL-PASSWORD.md) và [Phase 2](02-GOOGLE.md
    - Đặt `refresh_token` vào `ZALO_OA_REFRESH_TOKEN`.
    - Chi tiết: tài liệu "Xác thực và ủy quyền cho ứng dụng (OA)" trên docs.zaloplatforms.com.
 
+Chưa có OA thì vẫn làm được hết phase này: đặt `OTP_SENDER=console`, server in mã ra log thay vì gửi Zalo (xem 8.7).
+
 **Token của OA (đã đối chiếu tài liệu Zalo ngày 26/11/2026):**
+
+Mỗi lần gửi tin ZNS, server phải kèm **access token** của OA (giấy phép gửi tin). Access token hết hạn thì dùng **refresh token** để xin cái mới.
 
 | | Sống | Ghi chú |
 | --- | --- | --- |
@@ -57,11 +67,11 @@ Cần làm xong [Phase 1](01-SETUP-EMAIL-PASSWORD.md) và [Phase 2](02-GOOGLE.md
 
 **Hệ quả:**
 
-- Hai nơi cùng refresh thì nơi chậm hơn dùng token đã chết và **mất luôn quyền gửi**. Phải làm lại bước 5 bằng tay.
+- Hai nơi cùng refresh bằng 1 refresh token thì nơi chậm hơn dùng token đã chết và **mất luôn quyền gửi**. Phải làm lại bước 5 bằng tay. File 8.8 viết ra để chặn chuyện này.
 - Server không chạy suốt 3 tháng → refresh token hết hạn → làm lại bước 5.
 - `ZALO_OA_REFRESH_TOKEN` trong env **chỉ dùng 1 lần** để nạp vào DB. Lần refresh đầu xong thì giá trị trong env đã chết. **Xoá DB (hoặc xoá bảng `zalo_oa_tokens`) thì phải lấy refresh token mới**, không dùng lại giá trị cũ trong env được.
 
-**Một số mã lỗi ZNS hay gặp:**
+**Một số mã lỗi ZNS hay gặp** (Zalo trả trong field `error` của JSON, `0` = thành công):
 
 | Mã | Ý nghĩa |
 | --- | --- |
@@ -75,13 +85,13 @@ Cần làm xong [Phase 1](01-SETUP-EMAIL-PASSWORD.md) và [Phase 2](02-GOOGLE.md
 
 ## Luồng
 
-**Gửi mã:**
+**Gửi mã** (`POST /api/auth/phone/otp`, user bấm "Gửi mã" trên màn đăng nhập bằng SĐT):
 
 ```
 POST /auth/phone/otp { phone } → phoneSchema chuẩn hoá về 84xxxxxxxxx (sai → 422)
       │
       ▼
-OtpService.send(phone, "login")
+OtpService.send(phone, OtpPurpose.LOGIN)
   code = 6 số ngẫu nhiên (crypto.randomInt)
   ┌─ transaction ──────────────────────────────────────────────────────────
   │ otpRepo.lockPhone    khoá theo SĐT, request khác cùng SĐT phải chờ tới COMMIT
@@ -96,11 +106,11 @@ OtpService.send(phone, "login")
 { expiresIn: 300, resendAfter: 60 }
 ```
 
-**Nhập mã:**
+**Nhập mã** (`POST /api/auth/phone/verify`, user gõ 6 số vừa nhận rồi bấm "Đăng nhập"):
 
 ```
 POST /auth/phone/verify { phone, code }
-OtpService.verify(phone, "login", code):
+OtpService.verify(phone, OtpPurpose.LOGIN, code):
   otpRepo.attempt   lấy mã mới nhất còn hiệu lực của phone + purpose và
                     tăng attempts trong CÙNG 1 câu, chỉ khi attempts < 5   ── không có ──→ 400 OTP_INVALID
   safeEqual(code_hash, hashOtp(phone, purpose, code))?                    ── khác ──→ 400 OTP_INVALID
@@ -112,7 +122,7 @@ findOrCreateByPhone   tìm user theo phone; không có thì tạo user chỉ có
 startSession → { user, tokens, isNewUser }
 ```
 
-**Gửi qua ZNS:**
+**Gửi qua ZNS** (bên trong `sender.send` khi `OTP_SENDER=zns`):
 
 ```
 ZnsOtpSender.send(phone, code)
@@ -123,7 +133,7 @@ ZnsOtpSender.send(phone, code)
             error ≠ 0 → ném ZnsError(error, message) → OtpService trả 503 OTP_SEND_FAILED
 ```
 
-**Giữ token OA:**
+**Giữ token OA** (`ZaloOaTokenStore.getAccessToken`):
 
 ```
 getAccessToken(staleToken?)
@@ -140,346 +150,660 @@ getAccessToken(staleToken?)
 
 ## Bước 8. SĐT + OTP qua Zalo ZNS
 
+**Mục tiêu:** làm xong bước này thì gọi được:
+
+- `POST /api/auth/phone/otp` body `{ "phone": "0912345678" }` → `200 { "expiresIn": 300, "resendAfter": 60 }`. Dev (`OTP_SENDER=console`) thì mã nằm trong log.
+- `POST /api/auth/phone/verify` body `{ "phone": "0912345678", "code": "482913" }` → `200 { user, tokens, isNewUser }`. SĐT chưa có tài khoản thì tự tạo, `isNewUser: true`.
+- `POST /api/me/phone/otp`, `POST /api/me/phone/verify` (đã đăng nhập): gắn SĐT vào tài khoản đang dùng.
+- `DELETE /api/me/phone`: gỡ SĐT.
+
+**Thuật ngữ của bước này:**
+
+- **HMAC:** băm có khoá bí mật. `HMAC(khoá, dữ liệu)` ra chuỗi hex; không có khoá thì không tính lại được. Khác SHA-256 thường (ai cũng tính được).
+- **Advisory lock:** khoá của Postgres theo **một con số** do mình chọn (ở đây là số tính từ SĐT), không cần có dòng nào trong bảng. Request khác xin cùng khoá phải chờ.
+- **Single-flight:** nhiều lời gọi cùng lúc dùng chung **1** Promise đang chạy, thay vì mỗi lời gọi tự làm lại từ đầu.
+- **Sender:** "cách gửi mã". `ConsoleOtpSender` in ra log (dev), `ZnsOtpSender` gửi Zalo thật (prod). Service chỉ biết interface `OtpSender`, giống `Mailer` ở bước 5.
+
 ### 8.1. env
 
-| Biến | Mặc định | Ghi chú |
-| --- | --- | --- |
-| `OTP_SECRET` | (bắt buộc, ≥ 32 ký tự) | Khoá HMAC cho mã OTP. **Khác `JWT_SECRET`**: mỗi việc một khoá, lộ khoá này không ảnh hưởng việc kia |
-| `OTP_SENDER` | `console` | `console` = in mã ra log; `zns` = gửi thật |
-| `ZALO_APP_ID`, `ZALO_APP_SECRET` | | App gắn với OA |
-| `ZALO_OA_REFRESH_TOKEN` | | Chỉ dùng lần đầu (xem phần chuẩn bị) |
-| `ZNS_OTP_TEMPLATE_ID` | | |
-| `ZNS_OTP_PARAM` | `otp` | Tên tham số OTP trong template |
+**Để làm gì:** khoá bí mật để băm mã OTP, chọn cách gửi (log hay Zalo), và thông tin của OA Zalo.
 
-Thêm các biến trên (kèm comment) vào `.env.example`.
+| Biến | Mặc định | Khai báo zod | Ý nghĩa |
+| --- | --- | --- | --- |
+| `OTP_SECRET` | (bắt buộc) | `z.string().min(32, "OTP_SECRET phải dài ít nhất 32 ký tự")` | Khoá HMAC cho mã OTP. **Khác `JWT_SECRET`**: mỗi việc một khoá, lộ khoá này không ảnh hưởng việc kia. Tạo bằng lệnh như `JWT_SECRET` |
+| `OTP_SENDER` | `console` | `z.enum(OtpSenderKind).default(OtpSenderKind.CONSOLE)` | `console` = in mã ra log; `zns` = gửi Zalo thật |
+| `ZALO_APP_ID`, `ZALO_APP_SECRET` | trống | `z.string().optional()` | App gắn với OA (bước 2 phần chuẩn bị) |
+| `ZALO_OA_REFRESH_TOKEN` | trống | `z.string().optional()` | Chỉ dùng lần đầu, khi DB chưa có token (bước 5 phần chuẩn bị) |
+| `ZNS_OTP_TEMPLATE_ID` | trống | `z.string().optional()` | `template_id` của template OTP đã duyệt |
+| `ZNS_OTP_PARAM` | `otp` | `z.string().default("otp")` | Tên tham số OTP trong template |
+
+Thêm các biến trên (kèm comment) vào `.env.example`, rồi copy sang `.env`.
 
 **`src/config/env.ts`:**
 
-- Thêm vào schema: `OTP_SECRET` (chuỗi, tối thiểu 32 ký tự); `OTP_SENDER` (enum `console` / `zns`, mặc định `console`); `ZALO_APP_ID`, `ZALO_APP_SECRET`, `ZALO_OA_REFRESH_TOKEN`, `ZNS_OTP_TEMPLATE_ID` (chuỗi, không bắt buộc); `ZNS_OTP_PARAM` (mặc định `otp`).
-- Tách helper cấp module `csv` (chuỗi cách nhau bằng dấu phẩy → mảng, bỏ khoảng trắng và phần tử rỗng, mặc định rỗng). `GOOGLE_CLIENT_IDS` dùng `csv` thay cho đoạn viết thẳng ở phase 2, logic không đổi.
-- Thêm `superRefine` vào schema để kiểm tra chéo giữa các biến. Mỗi lỗi là 1 issue `custom` có `path` là tên biến bị sai, nên log lúc khởi động chỉ đúng biến:
-  - `NODE_ENV=production` mà `OTP_SENDER=console` → lỗi ở `OTP_SENDER`, server không khởi động. Mã OTP nằm trong log thì ai đọc được log cũng đăng nhập được mọi tài khoản.
-  - `OTP_SENDER=zns` thì lặp qua `ZALO_APP_ID`, `ZALO_APP_SECRET`, `ZNS_OTP_TEMPLATE_ID`: biến nào rỗng → lỗi ở biến đó. `ZALO_OA_REFRESH_TOKEN` **không** bắt buộc (DB có token rồi thì không cần).
+**`export enum OtpSenderKind { CONSOLE = "console", ZNS = "zns" }`** (mới, khai báo đầu file, trước `schema`)
 
-**`src/errors.ts`:** thêm `ServiceUnavailableError` → 503, code mặc định `SERVICE_UNAVAILABLE`, cùng kiểu với các lớp lỗi khác.
+- **Để làm gì:** 2 cách gửi OTP. Giá trị `"console"` / `"zns"` dùng ở 3 chỗ: khai báo `OTP_SENDER` trong `schema`, kiểm tra chéo trong `superRefine` (dưới), và chọn sender trong `app.ts` (8.13). Viết 1 lần trong enum; gõ sai tên (`OtpSenderKind.ZNZ`) thì TypeScript báo lỗi ngay, còn gõ sai chuỗi (`"znz"`) thì không ai biết.
+- **Vì sao đặt trong `env.ts`, không đặt trong `src/modules/otp/`:** module otp import `logger`, mà `logger` lại import `env`. `env.ts` import ngược module otp là thành vòng import: lúc `logger` chạy thì `env` chưa có giá trị, app crash khi khởi động. `env.ts` chỉ được import `zod`.
+- Khai báo zod: `OTP_SENDER: z.enum(OtpSenderKind).default(OtpSenderKind.CONSOLE)`. Zod 4 nhận thẳng TS enum.
+
+1. **Helper `csv`** (khai báo đầu file, cạnh `bool`):
+
+   ```ts
+   const csv = z.string().default("").transform((v) => v.split(",").map((s) => s.trim()).filter(Boolean));
+   ```
+
+   Đổi chuỗi `"a, b,,c"` thành mảng `["a", "b", "c"]`. Sửa `GOOGLE_CLIENT_IDS` (phase 2) thành `GOOGLE_CLIENT_IDS: csv`; kết quả y như cũ, chỉ gọn hơn.
+2. Thêm 7 biến ở bảng trên vào `z.object({ ... })`.
+3. **Kiểm tra chéo giữa các biến:** sau `z.object({ ... })` nối thêm `.superRefine((e, ctx) => { ... })`. `superRefine` chạy sau khi từng biến đã đúng kiểu, cho phép kiểm tra "biến A thế này thì biến B phải thế kia". Mỗi lỗi gọi `ctx.addIssue({ code: "custom", path: ["TÊN_BIẾN"], message: "..." })`; `path` là tên biến sai, nên log lúc khởi động chỉ đúng biến đó.
+   - `e.NODE_ENV === "production" && e.OTP_SENDER === OtpSenderKind.CONSOLE` → lỗi ở `OTP_SENDER` ("Production không được in OTP ra log"). Mã OTP nằm trong log thì ai đọc được log cũng đăng nhập được mọi tài khoản.
+   - `e.OTP_SENDER === OtpSenderKind.ZNS` → `for (const key of ["ZALO_APP_ID", "ZALO_APP_SECRET", "ZNS_OTP_TEMPLATE_ID"] as const)`: `!e[key]` → lỗi ở `key` ("Bắt buộc khi OTP_SENDER=zns"). `ZALO_OA_REFRESH_TOKEN` **không** bắt buộc (DB có token rồi thì không cần).
+
+**`src/errors.ts`:**
+
+**`export enum ErrorCode`** (sửa: thêm mã lỗi của phase này, xoá 1 mã không còn dùng)
+
+- **Để làm gì:** mọi mã lỗi API vẫn nằm ở 1 chỗ. Code ném lỗi viết `ErrorCode.OTP_INVALID`, không viết chuỗi `"OTP_INVALID"`.
+- **Làm thế nào:** thêm vào enum (mỗi phần tử key = value, ví dụ `OTP_INVALID = "OTP_INVALID"`):
+  - `SERVICE_UNAVAILABLE` (mã mặc định của lớp lỗi mới bên dưới);
+  - `OTP_COOLDOWN`, `OTP_LIMIT`, `OTP_SEND_FAILED`, `OTP_INVALID` (8.10);
+  - `NO_EMAIL` (8.11), `EMAIL_REQUIRED`, `PHONE_ALREADY_LINKED`, `PHONE_IN_USE`, `PHONE_NOT_FOUND` (8.12).
+  - **Xoá** `EMAIL_NOT_VERIFIED`: 8.11 bỏ đoạn ném lỗi này, không còn chỗ nào dùng.
+
+**`export class ServiceUnavailableError extends AppError`** (mới)
+
+- **Để làm gì:** gửi OTP lỗi (Zalo sập, hết tiền...): lỗi phía mình, không phải lỗi của user → `503`.
+- **Làm thế nào:** `constructor(message = "Service unavailable", code = ErrorCode.SERVICE_UNAVAILABLE) { super(503, message, code); }`, giống các lớp lỗi ở phase 1.
 
 ### 8.2. `migrations/004_phone_otp.sql`
 
-1. Bỏ `NOT NULL` ở `users.email`: user SĐT không có email. Cột `UNIQUE` của Postgres cho phép nhiều giá trị `NULL`.
-2. Thêm cột `users.phone` (TEXT, `UNIQUE`), dạng `84xxxxxxxxx`. **Chỉ ghi khi đã xác minh**, nên không cần cột `phone_verified_at`.
-3. Bảng `otp_codes`:
+**File này để làm gì:** cho phép user không có email (đăng ký bằng SĐT), thêm cột SĐT, tạo bảng lưu mã OTP và bảng lưu token OA. Tạo file mới trong `migrations/`, lần `pnpm dev` / `pnpm test` kế tiếp `migrate()` tự chạy.
 
-| Cột | Kiểu | Ghi chú |
+1. `ALTER TABLE users ALTER COLUMN email DROP NOT NULL;`: user đăng ký bằng SĐT không có email. Cột `UNIQUE` của Postgres cho phép nhiều dòng `NULL`, nên nhiều user không email vẫn được.
+2. `ALTER TABLE users ADD COLUMN phone TEXT UNIQUE;`: SĐT dạng `84xxxxxxxxx`. `UNIQUE` = 1 SĐT chỉ thuộc 1 user. **Chỉ ghi khi đã xác minh bằng OTP**, nên không cần cột `phone_verified_at`.
+3. Bảng `otp_codes`: mỗi lần gửi mã thêm 1 dòng.
+
+| Cột | Kiểu | Ý nghĩa |
 | --- | --- | --- |
-| `id` | BIGSERIAL, PK | |
-| `phone` | TEXT, bắt buộc | |
-| `purpose` | TEXT, bắt buộc | `CHECK` chỉ nhận `login` / `link` |
-| `code_hash` | TEXT, bắt buộc | HMAC, không lưu mã gốc |
-| `attempts` | INT, mặc định 0 | Số lần nhập |
-| `expires_at` | TIMESTAMPTZ, bắt buộc | |
-| `consumed_at` | TIMESTAMPTZ, được NULL | Đã dùng / bị huỷ (NULL = còn dùng được) |
-| `created_at` | TIMESTAMPTZ, mặc định `now()` | |
+| `id` | `BIGSERIAL PRIMARY KEY` | |
+| `phone` | `TEXT NOT NULL` | Mã gửi tới SĐT nào |
+| `purpose` | `TEXT NOT NULL CHECK (purpose IN ('login', 'link'))` | `login` = đăng nhập; `link` = gắn SĐT vào tài khoản đang đăng nhập |
+| `code_hash` | `TEXT NOT NULL` | HMAC của mã. **Không lưu mã gốc** |
+| `attempts` | `INT NOT NULL DEFAULT 0` | Đã nhập thử bao nhiêu lần. Tới 5 là khoá |
+| `expires_at` | `TIMESTAMPTZ NOT NULL` | Hết hạn lúc nào (5 phút sau khi gửi) |
+| `consumed_at` | `TIMESTAMPTZ` | `NULL` = còn dùng được. Có giá trị = đã dùng, hoặc bị huỷ vì đã gửi mã mới |
+| `created_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | Gửi lúc nào. Dùng cho cooldown 60 giây và giới hạn 5 mã / giờ |
 
-   Thêm index `otp_codes_lookup` trên (`phone`, `purpose`, `created_at` giảm dần): cả `sendStats` lẫn `attempt` đều tìm theo SĐT và lấy mã mới nhất.
+   Thêm `CREATE INDEX otp_codes_lookup ON otp_codes (phone, purpose, created_at DESC);`: các câu đếm số mã đã gửi và tìm mã mới nhất đều lọc theo SĐT và sắp theo thời gian.
 
-4. Bảng `zalo_oa_tokens`: cột `id` (INT, PK, mặc định 1, `CHECK (id = 1)`), `access_token`, `refresh_token`, `expires_at` (đều bắt buộc), `updated_at` (mặc định `now()`). `CHECK (id = 1)` đảm bảo bảng **chỉ có đúng 1 dòng**.
+4. Bảng `zalo_oa_tokens`: lưu access token + refresh token của OA, để restart server không mất, nhiều instance dùng chung.
+
+| Cột | Kiểu | Ý nghĩa |
+| --- | --- | --- |
+| `id` | `INT PRIMARY KEY DEFAULT 1 CHECK (id = 1)` | `CHECK (id = 1)` đảm bảo bảng **chỉ có đúng 1 dòng** |
+| `access_token` | `TEXT NOT NULL` | |
+| `refresh_token` | `TEXT NOT NULL` | Refresh token **mới nhất** (cái cũ đã chết) |
+| `expires_at` | `TIMESTAMPTZ NOT NULL` | Access token hết hạn lúc nào |
+| `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | |
 
 ### 8.3. `src/lib/phone.ts`
 
-**`normalizeVnPhone`** (export)
+**File này để làm gì:** user gõ SĐT theo đủ kiểu (`0912345678`, `+84 912 345 678`, `84-912-345-678`). File này đổi mọi kiểu về **1 dạng duy nhất** `84912345678`, trước khi lưu DB hay gửi Zalo.
 
-- **Nhận:** chuỗi SĐT người dùng gõ.
-- **Trả về:** chuỗi `84xxxxxxxxx`, hoặc `null` nếu không phải số di động VN.
+**`export const normalizeVnPhone = (input: string)` → `string | null`**
+
+- **Để làm gì:** chuẩn hoá 1 SĐT. Ví dụ `normalizeVnPhone("+84 912 345 678")` → `"84912345678"`; `normalizeVnPhone("0212345678")` (số bàn) → `null`.
 - **Làm thế nào:**
-  1. Bỏ khoảng trắng, dấu chấm, ngoặc đơn, gạch ngang.
-  2. So với mẫu: mở đầu bằng `+84`, `84` hoặc `0`, sau đó đúng 9 chữ số mà chữ số đầu là 3, 5, 7, 8 hoặc 9. Đầu số di động VN là 3, 5, 7, 8, 9; số bàn (02x) không nhận được Zalo nên bị loại.
-  3. Khớp → trả `84` + 9 số đó; không khớp → `null`.
+  1. Bỏ khoảng trắng, dấu chấm, ngoặc đơn, gạch ngang: `const compact = input.replace(/[\s.()-]/g, "")`.
+  2. So mẫu: `const m = compact.match(/^(?:\+?84|0)([35789]\d{8})$/)`. Nghĩa là: mở đầu bằng `+84`, `84` hoặc `0`, sau đó đúng 9 chữ số mà chữ số đầu là 3, 5, 7, 8 hoặc 9 (đầu số di động VN). Số bàn (`02x`) không nhận được Zalo nên bị loại.
+  3. `return m ? \`84${m[1]}\` : null`.
 
-**`phoneSchema`** (export): chuỗi tối đa 20 ký tự, `transform` gọi `normalizeVnPhone`. Ra `null` thì thêm 1 issue `custom` rồi trả `z.NEVER`, để lỗi ra 422 `VALIDATION_ERROR` như mọi lỗi validate khác. Đúng thì giá trị sau parse là SĐT đã chuẩn hoá, nên route và service luôn nhận dạng `84...`.
+**`export const phoneSchema`** = `z.string().max(20).transform(...)`
 
-**Vì sao chuẩn hoá?** `0912...` và `+84912...` là cùng một số. Không chuẩn hoá thì 1 người có 2 tài khoản, và rate limit theo SĐT bị lách bằng cách đổi cách viết số.
+- **Để làm gì:** luật cho field `phone` trong body. Dùng ở `phoneOtpSchema`, `phoneVerifySchema` (8.11). Body `{ "phone": "0912 345 678" }` → sau `parse` là `{ phone: "84912345678" }`; body `{ "phone": "12345" }` → `422 VALIDATION_ERROR`.
+- **Làm thế nào:** `.transform((v, ctx) => { ... })`:
+  1. `const phone = normalizeVnPhone(v)`.
+  2. `!phone` → `ctx.addIssue({ code: "custom", message: "Invalid Vietnamese mobile number" })` rồi `return z.NEVER`. `z.NEVER` báo cho zod "parse thất bại", nên lỗi ra `422` như mọi lỗi validate khác.
+  3. Đúng thì `return phone`. Route và service luôn nhận dạng `84...`, không phải tự chuẩn hoá lại.
+- **Vì sao phải chuẩn hoá:** `0912...` và `+84912...` là cùng một số. Không chuẩn hoá thì 1 người có 2 tài khoản, và giới hạn gửi mã theo SĐT bị lách bằng cách đổi cách viết số.
 
-### 8.4. `src/lib/http.ts`: `fetchJson`
+### 8.4. `src/lib/http.ts`
 
-- **Nhận:** `url`, `schema` (zod), `init` (tuỳ chọn của `fetch`, mặc định rỗng), `timeoutMs` (mặc định 10 giây).
-- **Trả về:** body JSON đã parse theo `schema`, đúng kiểu của schema.
-- **Lỗi:** quá thời gian (abort), HTTP không 2xx (message có status và host), JSON sai schema (lỗi của zod).
+**File này để làm gì:** gói việc "gọi 1 API bên ngoài và đọc JSON" vào 1 hàm. File 8.8 (lấy token Zalo) và 8.9 (gửi tin ZNS) đều dùng.
+
+**`export const fetchJson = async <T>(url, schema: z.ZodType<T>, init: RequestInit = {}, timeoutMs = 10_000)` → `Promise<T>`**
+
+- **Để làm gì:** gọi `fetch`, đợi tối đa `timeoutMs`, kiểm tra HTTP status, rồi kiểm tra JSON trả về có đúng dạng `schema` không. Trả về object đã đúng kiểu TypeScript. Giống `fetchJson` của guide giá vàng, có thêm `schema`.
 - **Làm thế nào:**
-  1. Gọi `fetch` với `init` + `signal` là `AbortSignal.timeout(timeoutMs)`.
-  2. `res.ok` sai → ném `Error`.
-  3. Parse JSON bằng `schema.parse` rồi trả về.
-- Giống `fetchJson` của guide giá vàng, có thêm schema.
+  1. `const res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) })`. Quá giờ thì `fetch` tự huỷ và ném lỗi, không treo mãi.
+  2. `!res.ok` (status không phải 2xx) → `throw new Error(\`HTTP ${res.status} from ${new URL(url).host}\`)`.
+  3. `return schema.parse(await res.json())`. JSON sai dạng → zod ném lỗi.
+- Đầu file chỉ cần kiểu: `import type { z } from "zod"`.
 
 ### 8.5. `src/modules/users/users.repo.ts`
 
-- `UserRow`: `email` giờ có thể `null` (đăng ký bằng SĐT/Zalo), thêm `phone` (`null` = chưa gắn SĐT).
-- `toPublicUser`: thêm field `phone` (ngay sau `emailVerified`).
-- Thêm `findByPhone(phone, db = pool)`: tìm user theo SĐT, trả `UserRow` hoặc `undefined`.
-- Thêm `setPhone(id, phone, db = pool)`: cập nhật `phone` (và `updated_at`). `phone = null` = gỡ SĐT. Trùng SĐT với user khác thì để lỗi `23505` bay lên cho service xử lý.
-- `create(input, db)`: `input.email` được `null`, thêm `input.phone` (tuỳ chọn). Câu INSERT thêm cột `phone` (không truyền thì `NULL`).
-- `list`: điều kiện tìm `q` thêm "SĐT chứa `q`" (không hạ chữ thường, SĐT chỉ có số).
+**Sửa để làm gì:** user giờ có thể **không có email** (đăng ký bằng SĐT) và **có SĐT**.
+
+- **`UserRow`**: `email: string | null` (null = đăng ký bằng SĐT/Zalo); thêm `phone: string | null` (null = chưa gắn SĐT).
+- **`toPublicUser`**: thêm `phone: u.phone` ngay sau `emailVerified`. Client cần SĐT để hiện ở màn "Tài khoản".
+
+**`create: async (input, db = pool)`** (sửa: đổi kiểu tham số, mọi chỗ gọi phải theo)
+
+- **Để làm gì:** tạo được user chỉ có SĐT, không email, không mật khẩu.
+- **Làm thế nào:**
+  1. Kiểu `input`: `email: string | null` (trước là `string`), thêm `phone?: string`.
+  2. SQL thêm cột `phone`: `INSERT INTO users (email, password_hash, name, avatar_url, email_verified_at, phone) VALUES ($1, $2, $3, $4, CASE WHEN $5::boolean THEN now() END, $6) RETURNING *`, với `$6` = `input.phone ?? null`.
+- **Sau khi đổi `email` thành `string | null`:** TypeScript báo lỗi ở mọi chỗ dùng `user.email` như một `string` chắc chắn (`sendVerification`, `forgotPassword`...). Sửa ở 8.11.
+
+**`findByPhone: async (phone, db = pool)` → `Promise<UserRow | undefined>`** (mới, viết trong object `usersRepo` như các hàm khác)
+
+- **Để làm gì:** user nhập đúng mã OTP → tìm xem SĐT này đã có tài khoản chưa. Cũng dùng để kiểm tra SĐT đã thuộc người khác chưa trước khi gắn.
+- **Làm thế nào:** `SELECT * FROM users WHERE phone = $1`, trả `rows[0]`.
+
+**`setPhone: async (id, phone: string | null, db = pool)` → `Promise<void>`**
+
+- **Để làm gì:** gắn SĐT vào tài khoản (sau khi xác minh OTP), hoặc gỡ SĐT (`phone = null`).
+- **Làm thế nào:** `UPDATE users SET phone = $2, updated_at = now() WHERE id = $1`. SĐT đã thuộc user khác thì Postgres ném lỗi `23505` (vi phạm `UNIQUE`). **Không bắt ở đây**, để service bắt và trả `409 PHONE_IN_USE`.
+
+**`list: async ({ limit, offset, q })`** (sửa)
+
+- **Để làm gì:** admin tìm user theo SĐT được.
+- **Làm thế nào:** điều kiện `where` thêm `OR strpos(phone, $1) > 0`. Không cần `lower()`, SĐT chỉ có số.
 
 ### 8.6. `src/modules/otp/otp.repo.ts`
 
-Export kiểu `OtpPurpose` (`login` | `link`) và object `otpRepo`:
+**File này để làm gì:** mọi câu SQL trên bảng `otp_codes`: lưu mã mới, đếm số mã đã gửi, đếm số lần nhập sai, đánh dấu mã đã dùng. `OtpService` (8.10) gọi các hàm ở đây.
 
-| Hàm | Làm gì |
-| --- | --- |
-| `replace(input, db = pool)` | `input` gồm `phone`, `purpose`, `codeHash`, `ttlSeconds`. Huỷ (đặt `consumed_at`) mọi mã chưa dùng của cùng `phone` + `purpose`, rồi thêm mã mới hết hạn sau `ttlSeconds` giây. Trả `id` mã mới. `send` gọi trong transaction (truyền `tx`) |
-| `delete(id)` | Xoá hẳn 1 mã (khi gửi lỗi). Chạy trên `pool` |
-| `lockPhone(phone, db)` | **Mới.** `pg_advisory_xact_lock(hashtext(phone))`: khoá theo SĐT tới hết transaction. `db` **không có mặc định**, phải truyền `tx`. Gọi trên `pool` thì mỗi câu là 1 transaction riêng, khoá nhả ngay khi câu xong → vô dụng |
-| `sendStats(phone, db = pool)` | Trả `{ lastAt, lastHour }`: thời điểm tạo mã gần nhất và số mã tạo trong 1 giờ qua, đếm trong 1 câu. Chưa có mã → `{ lastAt: null, lastHour: 0 }`. Tính chung cả 2 purpose, vì chi phí tin nhắn là của SĐT. Có tham số `db` để chạy trên `tx` (cùng transaction với `lockPhone`) |
-| `attempt(phone, purpose, maxAttempts)` | 1 câu UPDATE: chọn mã mới nhất còn hiệu lực (chưa dùng, chưa hết hạn) của `phone` + `purpose`, tăng `attempts` **chỉ khi** `attempts < maxAttempts`, trả `{ id, code_hash, attempts }`. Không có mã hoặc hết lượt → `undefined` |
-| `consume(id)` | Đặt `consumed_at` **chỉ khi** đang NULL. Trả `true` nếu đổi được 1 dòng; `false` = request khác vừa dùng mất |
+```
+gửi mã:  lockPhone (khoá SĐT) → sendStats (gửi gần quá? nhiều quá?) → replace (huỷ mã cũ, lưu mã mới)
+         gửi lỗi → delete (xoá mã vừa lưu)
+nhập mã: attempt (lấy mã mới nhất + tăng số lần nhập) → so HMAC → consume (đánh dấu đã dùng)
+```
 
-**Vì sao `attempt` tăng đếm trước rồi mới so mã?** Nếu so trước rồi mới tăng, kẻ gian bắn 100 request đoán mã song song thì cả 100 đều đọc thấy `attempts = 0` và cùng được so. Tăng trong 1 câu UPDATE có điều kiện `attempts < 5` thì chỉ 5 request đầu được so, các request sau nhận "không có dòng".
+Đầu file: `import { type Db, pool } from "@/db/pool"`. File export 2 thứ:
 
-**Vì sao `lockPhone` dùng advisory lock, không dùng `FOR UPDATE`?** SĐT gửi lần đầu chưa có dòng nào trong `otp_codes` để khoá. Advisory lock khoá theo **giá trị** (một con số), nên khoá được cả khi chưa có dòng. `hashtext` đổi chuỗi SĐT thành số. Dùng bản `xact` để khoá tự nhả khi COMMIT/ROLLBACK, không lo quên nhả.
+- **`export enum OtpPurpose { LOGIN = "login", LINK = "link" }`**: mã dùng để đăng nhập hay để gắn SĐT. Mã của mục đích này không dùng được cho mục đích kia. Giá trị chuỗi phải khớp `CHECK (purpose IN ('login', 'link'))` của bảng (8.2). Service gọi `otp.send(phone, OtpPurpose.LOGIN)`, không viết `"login"`.
+- **`export const otpRepo = { ... }`**: object gồm 6 hàm dưới đây, mỗi hàm viết `tên: async (...) => { ... }`.
+
+**`replace: async ({ phone, purpose, codeHash, ttlSeconds }, db = pool)` → `Promise<string>`** (id của mã mới)
+
+- **Để làm gì:** user bấm "Gửi mã" → huỷ mọi mã cũ chưa dùng của SĐT này (cùng `purpose`), rồi lưu mã mới. Lúc nào cũng chỉ mã mới nhất nhập được.
+- **Làm thế nào:** 2 câu, cùng `db`:
+  1. `UPDATE otp_codes SET consumed_at = now() WHERE phone = $1 AND purpose = $2 AND consumed_at IS NULL`.
+  2. `INSERT INTO otp_codes (phone, purpose, code_hash, expires_at) VALUES ($1, $2, $3, now() + make_interval(secs => $4)) RETURNING id`. Trả `rows[0].id`.
+  - `OtpService.send` gọi trong transaction và truyền `tx`.
+
+**`delete: async (id)` → `Promise<void>`**
+
+- **Để làm gì:** gửi tin Zalo lỗi → xoá mã vừa lưu, để mã đó không tính vào cooldown 60 giây; user bấm "Gửi lại" được ngay.
+- **Làm thế nào:** `pool.query("DELETE FROM otp_codes WHERE id = $1", [id])`.
+
+**`lockPhone: async (phone, db: Db)` → `Promise<void>`**
+
+- **Để làm gì:** user bấm "Gửi mã" 2 lần thật nhanh (hoặc kẻ gian bắn 20 request cùng lúc) → request thứ 2 trở đi phải **chờ** request đầu xong mới được kiểm tra cooldown. Không khoá thì cả 20 cùng thấy "chưa gửi mã nào" → gửi 20 tin, mất tiền.
+- **Làm thế nào:** `await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [phone])`.
+  - `hashtext(phone)` đổi chuỗi SĐT thành 1 con số; `pg_advisory_xact_lock(số)` khoá theo số đó.
+  - Bản `xact` tự nhả khoá khi transaction COMMIT hoặc ROLLBACK, không phải tự nhả.
+  - `db` **không có mặc định**, bắt buộc truyền `tx`. Gọi trên `pool` thì mỗi câu là 1 transaction riêng, khoá nhả ngay sau câu đó → vô dụng.
+- **Vì sao không dùng `SELECT ... FOR UPDATE`:** SĐT gửi lần đầu chưa có dòng nào trong `otp_codes` để khoá. Advisory lock khoá theo giá trị, không cần dòng.
+
+**`sendStats: async (phone, db = pool)` → `Promise<{ lastAt: Date | null; lastHour: number }>`**
+
+- **Để làm gì:** biết SĐT này được gửi mã lần cuối lúc nào (`lastAt`, để chặn gửi lại trong 60 giây) và đã gửi bao nhiêu mã trong 1 giờ qua (`lastHour`, tối đa 5). Đếm chung cả `login` lẫn `link`, vì tiền tin nhắn tính theo SĐT.
+- **Làm thế nào:**
+  1. 1 câu đếm cả 2 số:
+
+     ```sql
+     SELECT max(created_at) AS last_at,
+            count(*) FILTER (WHERE created_at > now() - interval '1 hour')::int AS last_hour
+       FROM otp_codes WHERE phone = $1
+     ```
+
+     `count(*) FILTER (WHERE ...)` = chỉ đếm các dòng thoả điều kiện. `::int` vì `count` trả `bigint`, `pg` đổi `bigint` thành chuỗi.
+  2. `return { lastAt: r?.last_at ?? null, lastHour: r?.last_hour ?? 0 }` với `r = rows[0]`. Chưa gửi lần nào thì `max` ra `NULL` → `lastAt: null`.
+  - Nhận `db` để chạy trên `tx`, cùng transaction với `lockPhone`.
+
+**`attempt: async (phone, purpose, maxAttempts)` → `Promise<{ id, code_hash, attempts } | undefined>`**
+
+- **Để làm gì:** user gõ mã rồi bấm "Đăng nhập" → lấy mã mới nhất còn hiệu lực của SĐT, **đồng thời** cộng 1 vào số lần nhập. Đã nhập đủ 5 lần thì không trả gì (mã coi như bị khoá), kể cả lần 6 gõ đúng.
+- **Làm thế nào:** 1 câu `UPDATE`, chạy trên `pool`:
+
+  ```sql
+  UPDATE otp_codes SET attempts = attempts + 1
+   WHERE id = (
+     SELECT id FROM otp_codes
+      WHERE phone = $1 AND purpose = $2 AND consumed_at IS NULL AND expires_at > now()
+      ORDER BY created_at DESC LIMIT 1
+   ) AND attempts < $3
+  RETURNING id, code_hash, attempts
+  ```
+
+  Trả `rows[0]` (không có dòng → `undefined`).
+- **Vì sao tăng đếm trước rồi mới so mã:** mã 6 số có 1 triệu khả năng. Nếu SELECT rồi so, rồi mới tăng, kẻ gian bắn 100 request đoán song song thì cả 100 đều đọc thấy `attempts = 0` và cùng được so. Tăng trong 1 câu `UPDATE` có điều kiện `attempts < 5` thì chỉ 5 request đầu nhận được dòng, các request sau nhận `undefined`.
+
+**`consume: async (id)` → `Promise<boolean>`**
+
+- **Để làm gì:** mã đúng → đánh dấu đã dùng để không đăng nhập lần 2 được. `false` = request khác (cùng mã đúng, gửi cùng lúc) vừa dùng mất.
+- **Làm thế nào:** `const { rowCount } = await pool.query("UPDATE otp_codes SET consumed_at = now() WHERE id = $1 AND consumed_at IS NULL", [id])`, `return rowCount === 1`.
 
 ### 8.7. `src/modules/otp/otp-sender.ts`
 
-- `interface OtpSender`: 1 hàm `send(phone, code)`, trả Promise rỗng. Gửi lỗi (hết quota, SĐT không có Zalo...) thì ném lỗi.
-- `class ConsoleOtpSender implements OtpSender`: `send` chỉ ghi log mức info với field `phone` và `otp`. Đặt tên field là `otp` vì logger đã redact `*.code`. Dùng cho dev; `env.ts` chặn dùng ở production (8.1).
+**File này để làm gì:** khai báo "cách gửi mã" chung, và bản gửi giả cho dev. `OtpService` chỉ gọi `sender.send(phone, code)`, không biết mã đi qua Zalo hay in ra log. Giống `Mailer` / `SmtpMailer` ở bước 5.
 
-### 8.8. `src/modules/otp/zalo-oa-token.ts`: `ZaloOaTokenStore`
+- **`export interface OtpSender { send: (phone: string, code: string) => Promise<void> }`**: gửi lỗi (hết quota, SĐT không có Zalo...) thì **ném lỗi**.
 
-**Hằng số / kiểu trong file:**
+**`export class ConsoleOtpSender implements OtpSender`**
 
-| Tên | Là gì |
-| --- | --- |
-| `TOKEN_URL` | Endpoint lấy token OA (`oauth.zaloapp.com/v4/oa/access_token`, như phần chuẩn bị) |
-| `EARLY_REFRESH_MS` | 5 phút: refresh sớm trước khi token hết hạn |
-| `TokenResponse` (zod) | 3 field `access_token`, `refresh_token` (chuỗi không rỗng), `expires_in` (số dương, **coerce** vì Zalo trả chuỗi) |
-| `interface Config` | `appId`, `appSecret`, `initialRefreshToken` (tuỳ chọn, chỉ dùng khi DB chưa có token) |
+- **Để làm gì:** dev chưa có OA Zalo vẫn test được: gọi `/phone/otp`, mở terminal đang chạy `pnpm dev`, đọc mã trong log.
+- **Làm thế nào:** method viết dạng arrow field: `send = async (phone: string, code: string): Promise<void> => { logger.info({ phone, otp: code }, "OTP (console sender, not really sent)"); };`.
+  - Field tên `otp`, **không** đặt `code`: logger đã `redact` `*.code` (bước 1) nên đặt `code` thì log hiện `[Redacted]`.
+  - `env.ts` chặn dùng `console` ở production (8.1).
 
-- **Constructor:** nhận `config` (kiểu `Config`).
-- **State (private):** `cached` (token + `expiresAt` tính bằng ms), `inflight` (Promise của lần `load` đang chạy).
+### 8.8. `src/modules/otp/zalo-oa-token.ts`
 
-**`getAccessToken(staleToken?)`**: làm theo luồng "Giữ token OA" ở trên.
+**File này để làm gì:** luôn có sẵn 1 access token OA còn hạn để gửi ZNS, và tự xin token mới khi sắp hết hạn. Khó ở chỗ refresh token Zalo **chỉ dùng được 1 lần**: 2 nơi (2 request, hoặc 2 server) cùng refresh thì nơi chậm hơn làm hỏng token và mất quyền gửi. File này chặn chuyện đó bằng 2 lớp:
 
-- **Nhận:** `staleToken` (tuỳ chọn) là token vừa bị Zalo từ chối (`-124`). Truyền vào để bắt buộc lấy token khác, kể cả khi token đó trông như còn hạn.
-- **Trả về:** access token (chuỗi).
+- Trong 1 process: nhiều request cùng cần token mới → dùng chung 1 lần refresh (single-flight).
+- Giữa nhiều process/server: token lưu trong DB, refresh trong transaction có `SELECT ... FOR UPDATE` → server khác phải chờ.
+
+**Khai báo đầu file:**
+
+- `const TOKEN_URL = "https://oauth.zaloapp.com/v4/oa/access_token"`: endpoint lấy token OA (như phần chuẩn bị).
+- `const EARLY_REFRESH_MS = 5 * 60_000`: refresh sớm 5 phút trước khi hết hạn, khỏi gửi tin bằng token sắp chết.
+- `const TokenResponse = z.object({ access_token: z.string().min(1), refresh_token: z.string().min(1), expires_in: z.coerce.number().positive() })`: dạng JSON Zalo trả về. `expires_in` dùng `z.coerce` vì Zalo trả **chuỗi** `"90000"`.
+- `interface Config { appId: string; appSecret: string; initialRefreshToken?: string }`: `initialRefreshToken` chỉ dùng khi DB chưa có token (lần chạy đầu).
+
+**`export class ZaloOaTokenStore`**
+
+- `constructor(private readonly config: Config) {}`.
+- 2 field private:
+  - `cached?: { token: string; expiresAt: number }`: token đang giữ trong RAM, `expiresAt` tính bằng ms.
+  - `inflight?: Promise<string>`: lần `load` đang chạy (nếu có).
+
+**`getAccessToken = async (staleToken?: string)` → `Promise<string>`**
+
+- **Để làm gì:** `ZnsOtpSender` gọi trước mỗi lần gửi tin. Thường thì trả ngay token trong RAM. `staleToken` = token vừa bị Zalo từ chối (`-124`): truyền vào để **bắt buộc** lấy token khác, kể cả khi token đó trông như còn hạn.
 - **Làm thế nào:**
-  1. `cached` có, khác `staleToken`, và còn hạn quá `EARLY_REFRESH_MS` → trả luôn.
-  2. Không thì single-flight: `inflight` chưa có thì gán bằng `load(staleToken)` (xong, dù lỗi hay không, thì xoá `inflight`). Trả `inflight`, nên mọi lời gọi đến cùng lúc nhận chung 1 Promise.
+  1. `const c = this.cached`. `c` có, `c.token !== staleToken`, và `c.expiresAt - EARLY_REFRESH_MS > Date.now()` → `return c.token`.
+  2. Không thì: `this.inflight ??= this.load(staleToken).finally(() => { this.inflight = undefined; })`, rồi `return this.inflight`.
+     - `??=` = chỉ gán khi `inflight` đang `undefined`. Lời gọi đến sau (khi `load` chưa xong) nhận chung Promise cũ, không gọi `load` lần 2.
+     - `.finally` xoá `inflight` khi `load` xong (thành công hay lỗi), để lần sau được refresh lại.
 
-**`load(staleToken?)`** (private): toàn bộ chạy trong `withTransaction`.
+**`private load = (staleToken?: string)` → `Promise<string>`**
 
-1. Đọc dòng token (`id = 1`) với `FOR UPDATE` → `row` (có thể chưa có).
-2. `row` có, khác `staleToken`, còn hạn quá `EARLY_REFRESH_MS` → lưu vào `cached`, trả access token đó (instance khác vừa refresh trong lúc mình chờ khoá).
-3. Không thì lấy refresh token: của `row`, không có thì `config.initialRefreshToken`. Cả hai đều không có → ném `Error` (báo cần đặt `ZALO_OA_REFRESH_TOKEN`).
-4. `fetchJson(TOKEN_URL, TokenResponse, ...)`: `POST`, body dạng form (`refresh_token`, `app_id`, `grant_type=refresh_token`), header `secret_key` = `config.appSecret`.
-5. Zalo trả lỗi thì JSON không có `access_token` → zod ném lỗi → transaction rollback, DB giữ nguyên.
-6. Tính `expiresAt` = bây giờ + `expires_in` giây. Ghi dòng `id = 1` (chưa có thì thêm, có rồi thì ghi đè), lưu **cả** access token và refresh token mới.
-7. Ghi log (kèm `expiresAt`), cập nhật `cached`, trả access token mới.
+- **Để làm gì:** lấy token từ DB, hoặc refresh với Zalo nếu token trong DB cũng sắp hết hạn.
+- **Làm thế nào:** `private load = (staleToken?: string): Promise<string> => withTransaction(async (tx) => { ... })` (arrow trả thẳng Promise của `withTransaction`, không cần `async`), bên trong:
+  1. `SELECT * FROM zalo_oa_tokens WHERE id = 1 FOR UPDATE` → `row = rows[0]` (có thể chưa có). `FOR UPDATE` khoá dòng: server khác chạy tới câu này phải chờ server này COMMIT.
+  2. `row` có, `row.access_token !== staleToken`, `row.expires_at.getTime() - EARLY_REFRESH_MS > Date.now()` → gán `this.cached = { token: row.access_token, expiresAt: row.expires_at.getTime() }`, `return row.access_token`. Trường hợp này xảy ra khi server khác vừa refresh xong trong lúc mình chờ khoá.
+  3. `const refreshToken = row?.refresh_token ?? this.config.initialRefreshToken`. Không có → `throw new Error("No Zalo OA refresh token (set ZALO_OA_REFRESH_TOKEN)")`.
+  4. Gọi Zalo:
 
-**Vì sao gọi HTTP trong lúc giữ khoá DB?** Đó chính là mục đích: instance thứ 2 phải **chờ** instance 1 refresh xong và ghi token mới, rồi mới đọc. Nếu nhả khoá trước khi gọi HTTP thì cả 2 cùng refresh bằng 1 refresh token, và nơi chậm hơn làm hỏng token.
+     ```ts
+     const t = await fetchJson(TOKEN_URL, TokenResponse, {
+       method: "POST",
+       headers: { "Content-Type": "application/x-www-form-urlencoded", secret_key: this.config.appSecret },
+       body: new URLSearchParams({ refresh_token: refreshToken, app_id: this.config.appId, grant_type: "refresh_token" }),
+     });
+     ```
 
-### 8.9. `src/modules/otp/zns-otp-sender.ts`: `ZnsOtpSender`
+     Zalo trả lỗi thì JSON không có `access_token` → zod ném lỗi → transaction rollback, DB giữ nguyên.
+  5. `const expiresAt = new Date(Date.now() + t.expires_in * 1000)`.
+  6. Ghi DB, lưu **cả** refresh token mới (cái cũ vừa chết):
 
-**Hằng số / kiểu trong file:**
+     ```sql
+     INSERT INTO zalo_oa_tokens (id, access_token, refresh_token, expires_at, updated_at)
+     VALUES (1, $1, $2, $3, now())
+     ON CONFLICT (id) DO UPDATE
+       SET access_token = $1, refresh_token = $2, expires_at = $3, updated_at = now()
+     ```
 
-| Tên | Là gì |
-| --- | --- |
-| `ZNS_URL` | Endpoint gửi tin template (`business.openapi.zalo.me/message/template`) |
-| `TOKEN_INVALID` | `-124` |
-| `ZnsResponse` (zod, kèm kiểu cùng tên) | `error` (số, bắt buộc), `message` (chuỗi, tuỳ chọn) |
+     `ON CONFLICT (id) DO UPDATE` = chưa có dòng `id = 1` thì thêm, có rồi thì ghi đè.
+  7. `logger.info({ expiresAt }, "Zalo OA token refreshed")`, gán `this.cached`, `return t.access_token`.
+- **Vì sao gọi HTTP trong lúc giữ khoá DB:** đó chính là mục đích. Server thứ 2 phải **chờ** server 1 refresh xong và ghi token mới, rồi mới đọc (bước 2 thấy token mới, dùng luôn). Nhả khoá trước khi gọi HTTP thì cả 2 cùng refresh bằng 1 refresh token, và nơi chậm hơn làm hỏng token.
 
-**`ZnsError`** (export, kế thừa `Error`): giữ mã Zalo ở field `zaloCode`; message có dạng "ZNS error" + mã + message của Zalo, để log và test nhìn ra mã lỗi.
+### 8.9. `src/modules/otp/zns-otp-sender.ts`
 
-**`class ZnsOtpSender implements OtpSender`**
+**File này để làm gì:** bản `OtpSender` gửi thật: gọi API ZNS của Zalo để gửi tin template chứa mã OTP tới SĐT. Dùng khi `OTP_SENDER=zns`.
 
-- **Constructor:** nhận `tokens` (`ZaloOaTokenStore`) và `config` gồm `templateId`, `otpParam`.
+**Khai báo đầu file:**
 
-**`send(phone, code)`**
+- `const ZNS_URL = "https://business.openapi.zalo.me/message/template"`.
+- `const TOKEN_INVALID = -124`.
+- `const ZnsResponse = z.object({ error: z.number(), message: z.string().optional() })` và `type ZnsResponse = z.infer<typeof ZnsResponse>` (kiểu cùng tên với schema). Thành công Zalo trả `{ error: 0, message: "Success", data: {...} }`; chỉ cần đọc `error`, `message`.
 
-- **Lỗi:** `ZnsError` khi Zalo trả `error` khác 0; lỗi của `fetchJson` / `getAccessToken` thì để bay lên.
+**`export class ZnsError extends Error`**
+
+- **Để làm gì:** lỗi riêng khi Zalo trả `error` khác 0, giữ lại mã lỗi Zalo để log và test nhìn ra (ví dụ `-118` = SĐT không có Zalo).
+- **Làm thế nào:** `constructor(readonly zaloCode: number, message?: string) { super(\`ZNS error ${zaloCode}: ${message ?? "unknown"}\`); }`.
+
+**`export class ZnsOtpSender implements OtpSender`**
+
+- `constructor(private readonly tokens: ZaloOaTokenStore, private readonly config: { templateId: string; otpParam: string }) {}`. `tokens` là store ở 8.8; `config` lấy từ env (8.13).
+
+**`send = async (phone: string, code: string)` → `Promise<void>`**
+
+- **Để làm gì:** `OtpService` gọi sau khi đã lưu mã. Gửi tin; access token bị Zalo từ chối thì tự lấy token mới và gửi lại 1 lần.
 - **Làm thế nào:**
-  1. Lấy token bằng `tokens.getAccessToken()`, gọi `post`.
-  2. Kết quả là `TOKEN_INVALID` → lấy token mới bằng `getAccessToken(token vừa dùng)` rồi `post` lại **đúng 1 lần**.
-  3. Kết quả cuối cùng `error` khác 0 → ném `ZnsError(error, message)`.
+  1. `const token = await this.tokens.getAccessToken()`; `let res = await this.post(token, phone, code)`.
+  2. `res.error === TOKEN_INVALID` → `res = await this.post(await this.tokens.getAccessToken(token), phone, code)`. Truyền `token` vừa bị từ chối để store bắt buộc lấy token khác. Chỉ thử lại **đúng 1 lần**, không lặp.
+  3. `res.error !== 0` → `throw new ZnsError(res.error, res.message)`.
+- Lỗi mạng / HTTP không 2xx (từ `fetchJson`) và lỗi lấy token thì để bay lên; `OtpService` bắt hết và trả `503`.
+- **Zalo trả HTTP 200 kể cả khi lỗi**, lỗi nằm ở field `error`. `fetchJson` không ném, nên `send` phải tự kiểm tra `error`.
 
-**`post(accessToken, phone, code)`** (private): `fetchJson(ZNS_URL, ZnsResponse, ...)`, `POST` JSON, header `access_token`. Body có 4 field:
+**`private post = (accessToken: string, phone: string, code: string)` → `Promise<ZnsResponse>`**
 
-- `phone`: SĐT dạng `84...`;
-- `template_id`: `config.templateId`;
-- `template_data`: object 1 key, tên key là `config.otpParam`, giá trị là mã;
-- `tracking_id`: **bắt buộc**, tối đa 48 ký tự, không có ký tự đặc biệt → dùng `randomUUID` bỏ dấu gạch (32 ký tự hex). Mã này dùng để tra cứu với Zalo khi khiếu nại.
+- **Để làm gì:** 1 lần gọi API gửi tin.
+- **Làm thế nào:** arrow trả thẳng kết quả: `=> fetchJson(ZNS_URL, ZnsResponse, { method: "POST", headers: { "Content-Type": "application/json", access_token: accessToken }, body: JSON.stringify({ ... }) })`, body có 4 field:
+  - `phone`: SĐT dạng `84...`;
+  - `template_id`: `this.config.templateId`;
+  - `template_data`: `{ [this.config.otpParam]: code }`, ví dụ `{ otp: "482913" }`;
+  - `tracking_id`: **bắt buộc**, tối đa 48 ký tự, không ký tự đặc biệt → `randomUUID().replaceAll("-", "")` (32 ký tự hex). Dùng để tra cứu với Zalo khi khiếu nại.
 
-Zalo trả **HTTP 200 kể cả khi lỗi**, lỗi nằm ở field `error`, nên `fetchJson` không ném mà `send` phải tự kiểm tra `error`.
+### 8.10. `src/modules/otp/otp.service.ts`
 
-### 8.10. `src/modules/otp/otp.service.ts`: `OtpService`
+**File này để làm gì:** logic gửi mã và kiểm tra mã, dùng chung cho cả đăng nhập bằng SĐT (`OtpPurpose.LOGIN`) và gắn SĐT (`OtpPurpose.LINK`). `AuthService` và `MeService` đều gọi `send` / `verify` ở đây.
 
 **Hằng số:**
 
-| Tên | Giá trị |
-| --- | --- |
-| `OTP_TTL_SECONDS` (export) | 300 (5 phút) |
-| `OTP_RESEND_SECONDS` (export) | 60 |
-| `MAX_SENDS_PER_HOUR` | 5 |
-| `MAX_ATTEMPTS` | 5 |
+- `export const OTP_TTL_SECONDS = 5 * 60`: mã sống 5 phút.
+- `export const OTP_RESEND_SECONDS = 60`: phải chờ 60 giây mới gửi lại được.
+- `const MAX_SENDS_PER_HOUR = 5`: 1 SĐT tối đa 5 mã / giờ.
+- `const MAX_ATTEMPTS = 5`: 1 mã nhập sai tối đa 5 lần.
 
-**`hashOtp(phone, purpose, code)`** (hàm trong module, không export): HMAC-SHA256 với khoá `env.OTP_SECRET`, dữ liệu là `phone`, `purpose`, `code` nối bằng dấu `:`, trả chuỗi hex (64 ký tự).
+**`const hashOtp = (phone: string, purpose: OtpPurpose, code: string)` → `string`** (khai báo ngoài class)
 
-- Gắn `phone` vào: mã của SĐT A không dùng cho SĐT B được.
-- Gắn `purpose` vào: mã đăng nhập không dùng để gắn SĐT được, và ngược lại.
+- **Để làm gì:** băm mã trước khi lưu DB (`replace`) và trước khi so (`verify`). DB chỉ có hash, lộ DB cũng không biết mã.
+- **Làm thế nào:** arrow trả thẳng `createHmac("sha256", env.OTP_SECRET).update(\`${phone}:${purpose}:${code}\`).digest("hex")` (import `createHmac` từ `node:crypto`). Ra 64 ký tự hex.
+- **Vì sao HMAC, không SHA-256 thường:** mã 6 số chỉ có 1 triệu khả năng. Lộ DB thì kẻ gian tính SHA-256 của cả 1 triệu số trong 1 giây là ra mã. HMAC cần khoá `OTP_SECRET` (không nằm trong DB) nên không dò được.
+- **Vì sao gắn `phone` và `purpose` vào:** mã của SĐT A không dùng cho SĐT B được; mã đăng nhập không dùng để gắn SĐT được.
 
-**Constructor:** nhận `sender` (`OtpSender`).
+**`export class OtpService`**: `constructor(private readonly sender: OtpSender) {}`. `app.ts` truyền `ConsoleOtpSender` hoặc `ZnsOtpSender`, test truyền bản giả.
 
-**`send(phone, purpose)`**: làm theo luồng "Gửi mã" ở trên.
+**`send = async (phone: string, purpose: OtpPurpose)` → `Promise<{ expiresIn: number; resendAfter: number }>`**
 
-- **Trả về:** `{ expiresIn, resendAfter }` = `OTP_TTL_SECONDS`, `OTP_RESEND_SECONDS`.
-- **Lỗi:** `429 OTP_COOLDOWN`, `429 OTP_LIMIT` (`TooManyRequestsError`), `503 OTP_SEND_FAILED` (`ServiceUnavailableError`).
+- **Để làm gì:** user bấm "Gửi mã". Chặn gửi quá nhanh / quá nhiều, lưu mã mới, rồi gửi tin. Làm theo luồng "Gửi mã" ở trên.
+- **Lỗi:** `429 OTP_COOLDOWN` (chưa đủ 60 giây), `429 OTP_LIMIT` (đủ 5 mã trong giờ), `503 OTP_SEND_FAILED` (gửi lỗi).
 - **Làm thế nào:**
-  1. Sinh mã **trước** (chưa cần DB): `randomInt` từ 0 tới 999999, đệm số 0 bên trái cho đủ 6 chữ số. **Không dùng `Math.random()`**, vì nó không an toàn cho mục đích bảo mật.
-  2. Mở `withTransaction`, bên trong (mọi lời gọi repo đều truyền `tx`):
-     1. `otpRepo.lockPhone(phone, tx)`.
-     2. `otpRepo.sendStats(phone, tx)` → `lastAt`, `lastHour`.
-     3. `lastAt` có và cách bây giờ chưa tới `OTP_RESEND_SECONDS` → `OTP_COOLDOWN`.
-     4. `lastHour >= MAX_SENDS_PER_HOUR` → `OTP_LIMIT`.
-     5. `otpRepo.replace(..., tx)` với `codeHash` = `hashOtp(phone, purpose, code)`, `ttlSeconds` = `OTP_TTL_SECONDS`. Transaction trả `id` của mã mới ra ngoài.
+  1. Sinh mã **trước**, chưa cần DB: `const code = randomInt(0, 1_000_000).toString().padStart(6, "0")` (import `randomInt` từ `node:crypto`). `padStart` đệm số 0 bên trái: `4821` → `"004821"`. **Không dùng `Math.random()`**: không an toàn cho bảo mật, đoán được.
+  2. `const id = await withTransaction(async (tx) => { ... })`, bên trong (mọi lời gọi repo truyền `tx`):
+     1. `await otpRepo.lockPhone(phone, tx)`.
+     2. `const { lastAt, lastHour } = await otpRepo.sendStats(phone, tx)`.
+     3. `lastAt && Date.now() - lastAt.getTime() < OTP_RESEND_SECONDS * 1000` → `throw new TooManyRequestsError("Please wait before requesting a new code", ErrorCode.OTP_COOLDOWN)`.
+     4. `lastHour >= MAX_SENDS_PER_HOUR` → `throw new TooManyRequestsError("Too many codes requested, try again later", ErrorCode.OTP_LIMIT)`.
+     5. `return otpRepo.replace({ phone, purpose, codeHash: hashOtp(phone, purpose, code), ttlSeconds: OTP_TTL_SECONDS }, tx)`.
 
-     Ném lỗi ở bước 3 / 4 thì rollback, không có gì thay đổi. Không lỗi thì COMMIT và khoá được nhả.
-  3. **Sau** transaction mới gọi `this.sender.send(phone, code)`. Lỗi thì: `otpRepo.delete(id)` (để không tính vào cooldown, user bấm gửi lại được ngay), ghi `logger.error` kèm `err` và `phone`, ném `OTP_SEND_FAILED`.
-  4. Trả `{ expiresIn, resendAfter }`.
+     Ném lỗi ở bước 3 / 4 thì rollback, không có gì thay đổi. Không lỗi thì COMMIT, khoá được nhả, `id` là id mã mới.
+  3. **Sau** transaction mới gửi: `try { await this.sender.send(phone, code); } catch (err) { ... }`. Trong `catch`:
+     - `await otpRepo.delete(id)`: mã đã COMMIT nên không trông vào rollback được, phải tự xoá. Xoá rồi thì không tính vào cooldown, user bấm "Gửi lại" được ngay.
+     - `logger.error({ err, phone }, "Send OTP failed")`.
+     - `throw new ServiceUnavailableError("Could not send verification code", ErrorCode.OTP_SEND_FAILED)`.
+  4. `return { expiresIn: OTP_TTL_SECONDS, resendAfter: OTP_RESEND_SECONDS }`. Client dùng `resendAfter` để hiện đếm ngược "Gửi lại sau 60s".
+- **Vì sao phải khoá theo SĐT:** kiểm tra (`sendStats`) rồi mới tạo mã (`replace`) là 2 bước tách rời. Không khoá thì 2 request song song cùng SĐT đều đọc thấy "chưa có mã nào", cùng qua cooldown, cùng **gửi 2 tin**. Bắn 20 request cùng lúc là vượt luôn giới hạn 5 mã / giờ. Có `lockPhone` thì request 2 chờ request 1 COMMIT, rồi mới đọc `sendStats` → thấy mã vừa tạo → `OTP_COOLDOWN`.
+- **Vì sao gửi tin ngoài transaction:** gọi Zalo mất tới vài giây. Gửi trong transaction thì suốt thời gian đó giữ 1 connection của pool và giữ khoá SĐT: nhiều người gửi cùng lúc là cạn pool, cả app chậm theo.
 
-**Vì sao phải khoá theo SĐT?** Kiểm tra (đọc `sendStats`) rồi mới tạo mã là 2 bước tách rời. Không khoá thì 2 request song song cùng SĐT đều đọc thấy "chưa có mã nào", cùng qua cooldown, cùng tạo mã và **gửi 2 tin** (tốn tiền). Bắn 20 request cùng lúc là vượt luôn giới hạn 5 mã / giờ. Có `lockPhone` thì request thứ 2 phải chờ request 1 COMMIT, rồi mới đọc `sendStats` → thấy mã vừa tạo → `OTP_COOLDOWN`.
+**`verify = async (phone: string, purpose: OtpPurpose, code: string)` → `Promise<void>`**
 
-**Vì sao gửi tin ngoài transaction?** Gọi Zalo mất tới vài giây. Gửi trong transaction thì suốt thời gian đó giữ 1 connection của pool và giữ khoá SĐT: nhiều người gửi cùng lúc là cạn pool, cả app chậm theo. Mã đã COMMIT trước khi gửi, nên gửi lỗi phải tự `delete` mã (không trông vào rollback được).
-
-**`verify(phone, purpose, code)`**: làm theo luồng "Nhập mã" ở trên. Đúng → mã bị đánh dấu đã dùng, không trả gì.
-
-1. `otpRepo.attempt(phone, purpose, MAX_ATTEMPTS)`. Không có dòng → lỗi.
-2. `safeEqual(code_hash của dòng đó, hashOtp(phone, purpose, code))` sai → lỗi.
-3. `otpRepo.consume(id)` trả `false` (2 request đúng mã cùng lúc) → lỗi.
-
-- Mọi trường hợp sai (hết hạn, hết lượt, sai mã, đã dùng) đều ra **cùng một** lỗi `BadRequestError` code `OTP_INVALID` (400), không cho kẻ gian biết mình sai ở đâu.
+- **Để làm gì:** user gõ mã. Đúng → mã bị đánh dấu đã dùng, hàm trả về bình thường; caller (đăng nhập / gắn SĐT) làm tiếp. Sai → ném lỗi. Làm theo luồng "Nhập mã" ở trên.
+- **Làm thế nào:**
+  1. `const row = await otpRepo.attempt(phone, purpose, MAX_ATTEMPTS)`.
+  2. `const invalid = new BadRequestError("Invalid or expired code", ErrorCode.OTP_INVALID)`.
+  3. `!row` → `throw invalid` (không có mã, hết hạn, hết lượt).
+  4. `!safeEqual(row.code_hash, hashOtp(phone, purpose, code))` → `throw invalid` (sai mã). `safeEqual` (bước 2) so chuỗi mà không lộ thời gian.
+  5. `!(await otpRepo.consume(row.id))` → `throw invalid` (2 request đúng mã cùng lúc, request kia dùng mất).
+- Mọi trường hợp sai đều ra **cùng một** lỗi `400 OTP_INVALID`: không cho kẻ gian biết mình sai ở đâu.
 
 ### 8.11. `auth.schema.ts` + `auth.service.ts` + `auth.routes.ts`
 
-**Schema:**
+**Sửa để làm gì:** thêm 2 route đăng nhập bằng SĐT, và sửa các chỗ đang coi `user.email` là chắc chắn có.
 
-- `phoneOtpSchema`: object có `phone` (`phoneSchema`).
-- `phoneVerifySchema`: `phone` (`phoneSchema`) + `code` (chuỗi đúng 6 chữ số).
-- Cả hai được export, `me.routes.ts` dùng lại.
+#### `auth.schema.ts`
 
-**`AuthDeps`** thêm `otp` (`OtpService`).
+Nhắc lại: route gọi `xxxSchema.parse(req.body)`; body đúng → object sạch, body sai → `422 VALIDATION_ERROR` kèm `details`. Import `phoneSchema` từ `@/lib/phone`.
 
-**Hàm mới:**
+**`export const phoneOtpSchema = z.object({ phone: phoneSchema })`**
 
-| Hàm | Làm gì |
-| --- | --- |
-| `requestPhoneLogin(phone)` | Chỉ gọi `this.deps.otp.send(phone, "login")` và trả kết quả |
-| `loginWithPhone(phone, code, client)` | `otp.verify(phone, "login", code)` → `findOrCreateByPhone(phone)` → trả `{ user, tokens, isNewUser }` (`user` qua `toPublicUser`, `tokens` từ `startSession(user, client)`) |
-| `findOrCreateByPhone(phone)` (private) | Trả `{ user, isNewUser }`. Không dùng transaction. `usersRepo.findByPhone` có → `isNewUser: false`. Không có thì `usersRepo.create` với `email` null, `phone`, không mật khẩu, tên "Người dùng" + 4 số cuối của SĐT → `isNewUser: true`. Lỗi mà `isUniqueViolation` (request khác vừa tạo) → `findByPhone` lại, có thì trả `isNewUser: false`; còn lại ném lỗi gốc |
+- **Route dùng:** `POST /api/auth/phone/otp` và `POST /api/me/phone/otp`.
+- **Body hợp lệ:** `{ "phone": "0912 345 678" }` → `parse` trả `{ phone: "84912345678" }`.
+- **Body sai:** `{ "phone": "12345" }` → `422`, `details[0].path = "phone"`.
 
-**Sửa vì `email` giờ có thể `NULL`:**
+**`export const phoneVerifySchema = z.object({ phone: phoneSchema, code: z.string().regex(/^\d{6}$/, "Code must be 6 digits") })`**
 
-- `findOrCreateUser` (bước 1, tìm identity, giữ nguyên):
-  - Bỏ đoạn ném `400 EMAIL_NOT_VERIFIED`. Thay bằng biến `verifiedEmail`: là `p.email` khi provider báo đã xác minh, không thì `undefined`.
-  - Chỉ tìm `existing` theo `verifiedEmail` (không có thì bỏ qua bước gộp). Nhánh `existing` giữ nguyên như phase 2: email chưa xác minh thì xoá mật khẩu + `markEmailVerified` + thu hồi mọi phiên, rồi `this.attachIdentity(existing.id, p, tx)` (user đã có identity cùng provider → 409 `PROVIDER_ALREADY_LINKED`, không thì tạo identity). Vẫn không gộp theo email chưa xác nhận.
-  - Tạo user mới: `email` = `verifiedEmail` (không có thì `null`), `emailVerified` = có `verifiedEmail` hay không, tên lấy `p.name`, rồi phần trước `@` của `verifiedEmail`, cuối cùng là "Người dùng" (phase 2 là "User"). Email chưa xác nhận vẫn lưu ở identity (`p.email`) để hiển thị.
-- `loginWithProvider` (chạy lại 1 lần khi dính `isUniqueViolation`) và `attachIdentity` giữ nguyên phase 2.
-- `sendVerification`: user không có email → `return` luôn (không tạo token, không gửi thư).
-- `resendVerification`: thứ tự kiểm tra: không có user → `401`; không có email → `400 NO_EMAIL`; đã xác minh → `400 EMAIL_ALREADY_VERIFIED`; cooldown → `429`.
-- `forgotPassword`: thư gửi tới `email` của tham số (đã khớp `findByEmail`) thay vì `user.email`, vì kiểu của `user.email` giờ có thể `null`.
+- **Route dùng:** `POST /api/auth/phone/verify` và `POST /api/me/phone/verify`.
+- **Body hợp lệ:** `{ "phone": "0912345678", "code": "482913" }`. `code` là **chuỗi** (giữ được số 0 đầu như `"004821"`), đúng 6 chữ số.
+- **Body sai:** `{ "phone": "0912345678", "code": "12ab" }` → `422`, `details[0].path = "code"`.
 
-**Routes** (`auth.routes.ts`, đều có `limit` theo IP như các route login khác):
+#### `auth.service.ts`
 
-- `POST /phone/otp` → parse `phoneOtpSchema` → `service.requestPhoneLogin(phone)`, trả JSON.
-- `POST /phone/verify` → parse `phoneVerifySchema` → `service.loginWithPhone(phone, code, clientInfo(req))`, trả JSON.
+**`export interface AuthDeps`** (sửa): thêm `otp: OtpService` (import kiểu từ `@/modules/otp/otp.service`). Giờ là `{ mailer, providers, otp }`. `app.ts` truyền vào (8.13).
+
+**`requestPhoneLogin = async (phone: string)` → `Promise<{ expiresIn, resendAfter }>`**
+
+- **Để làm gì:** xử lý `POST /api/auth/phone/otp`: gửi mã đăng nhập.
+- **Làm thế nào:** `requestPhoneLogin = async (phone: string) => this.deps.otp.send(phone, OtpPurpose.LOGIN)`. Import `OtpPurpose` từ `@/modules/otp/otp.repo`.
+
+**`loginWithPhone = async (phone: string, code: string, client: ClientInfo)` → `Promise<{ user, tokens, isNewUser }>`**
+
+- **Để làm gì:** xử lý `POST /api/auth/phone/verify`: mã đúng thì đăng nhập. SĐT chưa có tài khoản thì tự tạo (đăng ký và đăng nhập là 1 bước). `isNewUser: true` để app mở màn "Nhập tên" cho user mới.
+- **Làm thế nào:**
+  1. `await this.deps.otp.verify(phone, OtpPurpose.LOGIN, code)`. Sai thì hàm này ném `400 OTP_INVALID`, dừng ở đây.
+  2. `const { user, isNewUser } = await this.findOrCreateByPhone(phone)`.
+  3. `return { user: toPublicUser(user), tokens: await startSession(user, client), isNewUser }`.
+
+**`private findOrCreateByPhone = async (phone: string)` → `Promise<{ user: UserRow; isNewUser: boolean }>`**
+
+- **Để làm gì:** tìm user có SĐT này; chưa có thì tạo user chỉ có SĐT.
+- **Làm thế nào** (không dùng transaction):
+  1. `const found = await usersRepo.findByPhone(phone)`. Có → `return { user: found, isNewUser: false }`.
+  2. `try`: `const user = await usersRepo.create({ email: null, phone, passwordHash: null, name: \`Người dùng ${phone.slice(-4)}\` })` (ví dụ "Người dùng 5678"), `return { user, isNewUser: true }`.
+  3. `catch (err)`: `const raced = isUniqueViolation(err) ? await usersRepo.findByPhone(phone) : undefined`. `!raced` → `throw err`. Có → `return { user: raced, isNewUser: false }`.
+- **Vì sao bước 3:** 2 request đăng nhập lần đầu cùng SĐT chạy song song: cả 2 không tìm thấy user, cả 2 `create`. Request chậm hơn dính `UNIQUE` (`23505`) → tìm lại là thấy user request kia vừa tạo.
+
+**Sửa các hàm cũ vì `email` giờ có thể `null`** (TypeScript sẽ báo lỗi ở các chỗ này sau 8.5):
+
+- **`findOrCreateUser(p, tx)`** (login Google, phase 2):
+  - **Bỏ** đoạn ném `400 EMAIL_NOT_VERIFIED` (và xoá `EMAIL_NOT_VERIFIED` khỏi `ErrorCode`, xem 8.1). Thay bằng `const verifiedEmail = p.email && p.emailVerified ? p.email : undefined`: email chỉ được tin khi Google báo đã xác minh.
+  - `const existing = verifiedEmail ? await usersRepo.findByEmail(verifiedEmail, tx) : undefined`. Chỉ gộp vào tài khoản có sẵn theo email **đã xác minh**. Nhánh `existing` giữ như phase 2 (email chưa xác minh thì xoá mật khẩu + `markEmailVerified` + thu hồi mọi phiên, rồi `this.attachIdentity(existing.id, p, tx)`).
+  - Tạo user mới: `email: verifiedEmail ?? null`, `emailVerified: verifiedEmail !== undefined`, `name: p.name?.trim() || verifiedEmail?.split("@")[0] || "Người dùng"` (phase 2 là "User"). Email chưa xác minh vẫn lưu ở identity (`p.email`) để hiển thị.
+  - **Kết quả:** Google không xác minh email giờ **tạo user mới không email**, thay vì báo lỗi.
+- **`sendVerification(user)`:** dòng đầu `if (!user.email) return;` (không tạo token, không gửi thư), rồi `const email = user.email` để TypeScript biết `email` là `string`; truyền `email` vào `verifyEmailMessage`.
+- **`resendVerification(userId)`:** thêm 1 kiểm tra, thứ tự: không có user → `401`; `!user.email` → `throw new BadRequestError("Account has no email", ErrorCode.NO_EMAIL)`; đã xác minh → `400 EMAIL_ALREADY_VERIFIED`; cooldown → `429`.
+- **`forgotPassword(email)`:** gửi thư tới `email` của **tham số** (đã khớp `findByEmail`) thay vì `user.email`, vì kiểu `user.email` giờ là `string | null`: `resetPasswordMessage(email, user.name, token)`.
+
+#### `auth.routes.ts`
+
+Thêm 2 route, cả 2 gắn `limit` (giới hạn theo IP như `/login`). Import `phoneOtpSchema`, `phoneVerifySchema`.
+
+| Route | Các bước trong handler | Trả về |
+| --- | --- | --- |
+| `POST /phone/otp` | `res.json(await service.requestPhoneLogin(phoneOtpSchema.parse(req.body).phone))` | `200 { expiresIn, resendAfter }` |
+| `POST /phone/verify` | `const { phone, code } = phoneVerifySchema.parse(req.body)`, rồi `res.json(await service.loginWithPhone(phone, code, clientInfo(req)))` | `200 { user, tokens, isNewUser }` |
 
 ### 8.12. `me.service.ts` + `me.routes.ts`
 
-**`MeDeps`** thêm `otp` (`OtpService`), giữ `providers`.
+**Sửa để làm gì:** user đang đăng nhập (bằng email hoặc Google) gắn thêm SĐT, đổi SĐT, hoặc gỡ SĐT ở màn "Tài khoản".
 
-**`loginMethodCount(user, identities)`** (hàm trong module, không export): trả số cách user đang đăng nhập được = số identity + 1 nếu có **cả** mật khẩu **và** email + 1 nếu có SĐT. Mật khẩu mà không có email thì không đăng nhập được, nên không tính.
+#### `me.service.ts`
 
-`isUniqueViolation` đã có sẵn trong `me.service.ts` từ phase 2, `verifyPhoneLink` dùng lại. `linkProvider` **giữ nguyên** phase 2 (dính UNIQUE thì tìm lại identity: của chính user → trả profile; của user khác → 409 `IDENTITY_IN_USE`; không thấy → 409 `PROVIDER_ALREADY_LINKED`; lỗi khác ném tiếp).
+**`export interface MeDeps`** (sửa): thêm `otp: OtpService`, giữ `providers`. Giờ là `{ providers, otp }`.
 
-| Hàm | Làm gì | Lỗi |
-| --- | --- | --- |
-| `requestPhoneLink(userId, phone)` | `usersRepo.findByPhone(phone)` → `owner`. Kiểm tra **trước khi gửi** để khỏi tốn 1 tin ZNS: `owner` chính là user này → lỗi; `owner` là user khác → lỗi. Còn lại trả `otp.send(phone, "link")` (`{ expiresIn, resendAfter }`) | `400 PHONE_ALREADY_LINKED`, `409 PHONE_IN_USE` (+ lỗi của `otp.send`) |
-| `verifyPhoneLink(userId, phone, code)` | `otp.verify(phone, "link", code)` → `usersRepo.setPhone(userId, phone)`. Dính `isUniqueViolation` (ai đó vừa lấy số) → 409; lỗi khác ném tiếp. Xong trả `this.getProfile(userId)`. Có SĐT cũ thì bị ghi đè (đổi số) | `400 OTP_INVALID`, `409 PHONE_IN_USE` |
-| `removePhone(userId)` | `withTransaction`: đọc user với `FOR UPDATE`. Không có user → 404. Chưa có SĐT → 404. `loginMethodCount` (identity lấy bằng `identitiesRepo.listForUser(userId, tx)`) `<= 1` → 400. Còn lại `usersRepo.setPhone(userId, null, tx)` | `404 USER_NOT_FOUND`, `404 PHONE_NOT_FOUND`, `400 LAST_LOGIN_METHOD` |
-| `changePassword` | Sau `this.getUser(userId)`, **trước** khi kiểm tra mật khẩu cũ: user **không có email** → lỗi (đăng nhập bằng mật khẩu cần email) | `400 EMAIL_REQUIRED` |
-| `unlinkProvider` | Bỏ phép đếm viết tay của phase 2 (số identity + mật khẩu), thay bằng `loginMethodCount(user, identities) <= 1` → `400 LAST_LOGIN_METHOD`. Các bước khác giữ nguyên (`FOR UPDATE`, `USER_NOT_FOUND`, `IDENTITY_NOT_FOUND`) | |
+**`const loginMethodCount = (user: UserRow, identities: IdentityRow[])` → `number`** (khai báo ngoài class)
 
-**Routes** (`me.routes.ts`, nằm sau `requireAuth` như mọi route `/me`). Import `phoneOtpSchema`, `phoneVerifySchema` từ `auth.schema` và `authRateLimit` từ middleware rate limit:
+- **Để làm gì:** đếm user đang có mấy cách đăng nhập, để không cho gỡ cách cuối cùng (gỡ xong là user không vào được tài khoản nữa). Dùng ở `removePhone` và `unlinkProvider`.
+- **Làm thế nào:** arrow trả thẳng `identities.length + (user.password_hash && user.email ? 1 : 0) + (user.phone ? 1 : 0)`.
+  - Mỗi identity (Google, Zalo) = 1 cách.
+  - Mật khẩu chỉ tính khi có **cả** email: đăng nhập bằng mật khẩu cần email, có mật khẩu mà không email thì vô dụng.
+  - Có SĐT = 1 cách.
 
-- `meRouter` nhận thêm `opts` (có `rateLimitMax`), giống `authRouter`. Trong hàm tạo `limit` = `authRateLimit(opts.rateLimitMax)` (tạo trong hàm, không phải biến module: mỗi app có bộ đếm riêng, test không ảnh hưởng nhau).
-- `POST /phone/otp` (có `limit`) → parse `phoneOtpSchema` → `requestPhoneLink(userId, phone)`, trả JSON.
-- `POST /phone/verify` (có `limit`) → parse `phoneVerifySchema` → `verifyPhoneLink(userId, phone, code)`, trả profile.
-- `DELETE /phone` (không cần `limit`) → `removePhone(userId)` → `204`.
+`isUniqueViolation` đã có sẵn trong file từ phase 2, `verifyPhoneLink` dùng lại. `linkProvider` không sửa.
 
-**Vì sao `/me/phone/*` cũng cần `limit` theo IP?** Giới hạn trong `OtpService.send` là **theo SĐT**. Một tài khoản đăng nhập có thể gọi `/me/phone/otp` với hàng trăm SĐT khác nhau, mỗi số đều chưa chạm cooldown → mỗi lần là 1 tin ZNS mất tiền. Chỉ giới hạn theo IP (hoặc theo tài khoản) mới chặn được kiểu này.
+**`requestPhoneLink = async (userId: string, phone: string)` → `Promise<{ expiresIn, resendAfter }>`**
+
+- **Để làm gì:** xử lý `POST /api/me/phone/otp`: user nhập SĐT muốn gắn, bấm "Gửi mã".
+- **Lỗi:** `400 PHONE_ALREADY_LINKED` (SĐT này đã gắn vào chính tài khoản này), `409 PHONE_IN_USE` (SĐT thuộc tài khoản khác), cộng các lỗi của `otp.send`.
+- **Làm thế nào:**
+  1. `const owner = await usersRepo.findByPhone(phone)`.
+  2. `owner?.id === userId` → `throw new BadRequestError("Phone already linked", ErrorCode.PHONE_ALREADY_LINKED)`.
+  3. `owner` có (người khác) → `throw new ConflictError("Phone is used by another account", ErrorCode.PHONE_IN_USE)`.
+  4. `return this.deps.otp.send(phone, OtpPurpose.LINK)`.
+- **Vì sao kiểm tra trước khi gửi:** SĐT chắc chắn không gắn được thì khỏi tốn 1 tin ZNS.
+
+**`verifyPhoneLink = async (userId: string, phone: string, code: string)` → profile**
+
+- **Để làm gì:** xử lý `POST /api/me/phone/verify`: user gõ mã, SĐT được gắn vào tài khoản. Đã có SĐT cũ thì bị ghi đè (đổi số).
+- **Lỗi:** `400 OTP_INVALID`, `409 PHONE_IN_USE`.
+- **Làm thế nào:**
+  1. `await this.deps.otp.verify(phone, OtpPurpose.LINK, code)`. Purpose `LINK`: mã đăng nhập không dùng ở đây được.
+  2. `try { await usersRepo.setPhone(userId, phone); } catch (err) { ... }`: `isUniqueViolation(err)` (ai đó vừa lấy số này giữa lúc gửi mã và nhập mã) → `throw new ConflictError("Phone is used by another account", ErrorCode.PHONE_IN_USE)`; lỗi khác `throw err`.
+  3. `return this.getProfile(userId)`.
+
+**`removePhone = async (userId: string)` → `Promise<void>`**
+
+- **Để làm gì:** xử lý `DELETE /api/me/phone`: user gỡ SĐT khỏi tài khoản.
+- **Lỗi:** `404 USER_NOT_FOUND`, `404 PHONE_NOT_FOUND` (chưa gắn SĐT), `400 LAST_LOGIN_METHOD` (SĐT là cách đăng nhập duy nhất).
+- **Làm thế nào:** `await withTransaction(async (tx) => { ... })`, bên trong:
+  1. `SELECT * FROM users WHERE id = $1 FOR UPDATE` → `user`. `FOR UPDATE` khoá dòng user: 2 request gỡ (SĐT và Google) chạy song song không cùng lọt qua bước đếm.
+  2. `!user` → `NotFoundError("User not found", ErrorCode.USER_NOT_FOUND)`; `!user.phone` → `NotFoundError("No phone linked", ErrorCode.PHONE_NOT_FOUND)`.
+  3. `loginMethodCount(user, await identitiesRepo.listForUser(userId, tx)) <= 1` → `BadRequestError("Cannot remove your only sign-in method", ErrorCode.LAST_LOGIN_METHOD)`.
+  4. `await usersRepo.setPhone(userId, null, tx)`.
+
+**`changePassword`** (sửa): ngay sau `const user = await this.getUser(userId)`, **trước** khi kiểm tra mật khẩu cũ, thêm: `!user.email` → `throw new BadRequestError("Add an email before setting a password", ErrorCode.EMAIL_REQUIRED)`. User chỉ có SĐT đặt mật khẩu cũng vô dụng, vì đăng nhập bằng mật khẩu cần email.
+
+**`unlinkProvider`** (sửa): bỏ phép đếm viết tay của phase 2 (số identity + mật khẩu), thay bằng `loginMethodCount(user, identities) <= 1` → `400 LAST_LOGIN_METHOD`. Lý do: cách đếm cũ không tính SĐT, nên user có Google + SĐT không gỡ được Google. Các bước khác giữ như phase 2.
+
+#### `me.routes.ts`
+
+**`export const meRouter = (service, opts: { rateLimitMax: number })`** (sửa: thêm tham số thứ 2, `app.ts` phải truyền theo)
+
+- **Để làm gì:** route `/me/phone/otp` gửi tin tốn tiền, nên cần giới hạn theo IP giống `/auth/phone/otp`. Muốn có `limit` thì router phải nhận `rateLimitMax`, giống `authRouter`.
+- **Làm thế nào:**
+
+  ```ts
+  // trước
+  export const meRouter = (service: MeService) => {
+  // sau
+  export const meRouter = (service: MeService, opts: { rateLimitMax: number }) => {
+    const r = Router();
+    r.use(requireAuth);
+    const limit = authRateLimit(opts.rateLimitMax);
+  ```
+
+  Import `authRateLimit` từ `@/middleware/rate-limit`. Tạo `limit` **trong hàm**, không phải biến module: mỗi app có bộ đếm riêng, test không ảnh hưởng nhau.
+- **Sau khi sửa:** `app.ts` gọi `meRouter(new MeService(...))` thiếu tham số → TypeScript báo lỗi. Sửa ở 8.13.
+
+Thêm 3 route (import `phoneOtpSchema`, `phoneVerifySchema` từ `@/modules/auth/auth.schema`; `userId` lấy từ `currentAuth(req).userId`):
+
+| Route | `limit` | Các bước trong handler | Trả về |
+| --- | --- | --- | --- |
+| `POST /phone/otp` | ✓ | `const { phone } = phoneOtpSchema.parse(req.body)` → `service.requestPhoneLink(userId, phone)` | `200 { expiresIn, resendAfter }` |
+| `POST /phone/verify` | ✓ | `const { phone, code } = phoneVerifySchema.parse(req.body)` → `service.verifyPhoneLink(userId, phone, code)` | `200` profile |
+| `DELETE /phone` | | `service.removePhone(userId)` | `204` (`res.status(204).end()`) |
+
+**Vì sao `/me/phone/otp` cũng cần `limit` theo IP:** giới hạn trong `OtpService.send` là **theo SĐT**. Một tài khoản có thể gọi `/me/phone/otp` với hàng trăm SĐT khác nhau, số nào cũng chưa chạm cooldown → mỗi lần là 1 tin ZNS mất tiền. Chỉ giới hạn theo IP mới chặn được.
 
 ### 8.13. `app.ts`
 
-- `AppDeps` thêm `otpSender` (`OtpSender`).
-- `defaultOtpSender()` (hàm trong module, giống `defaultProviders`):
-  - `env.OTP_SENDER` là `console` → `ConsoleOtpSender`;
-  - còn lại (`zns`) → `ZnsOtpSender`, dùng 1 `ZaloOaTokenStore` tạo từ `ZALO_APP_ID`, `ZALO_APP_SECRET`, `ZALO_OA_REFRESH_TOKEN` (làm `initialRefreshToken`), config `templateId` từ `ZNS_OTP_TEMPLATE_ID`, `otpParam` từ `ZNS_OTP_PARAM`. Các biến Zalo có kiểu "có thể undefined" nên phải đưa giá trị rỗng cho qua kiểu TS; thực tế `env.ts` đã bắt buộc chúng khi `zns`.
-- `createApp`: `deps.otpSender` lấy từ `overrides` (test truyền bản giả), không có thì `defaultOtpSender()`.
-- Tạo **1** `OtpService` từ `deps.otpSender` rồi truyền cho cả `AuthService` và `MeService` (thêm field `otp` vào deps của mỗi bên).
-- `meRouter` giờ nhận `{ rateLimitMax: deps.authRateLimitMax }`, giống `authRouter`.
+**Sửa để làm gì:** chọn cách gửi OTP theo env, tạo 1 `OtpService` dùng chung cho auth và me.
+
+- **`export interface AppDeps`** (sửa): thêm `otpSender: OtpSender`. Giờ là `{ mailer, authRateLimitMax, providers, otpSender }`. Test truyền `FakeOtpSender` qua đây.
+
+**`const defaultOtpSender = ()` → `OtpSender`** (khai báo cạnh `defaultProviders`)
+
+- **Để làm gì:** chạy thật (không phải test) thì chọn sender theo `OTP_SENDER`.
+- **Làm thế nào:**
+  1. `env.OTP_SENDER === OtpSenderKind.CONSOLE` → `return new ConsoleOtpSender()`. Import: `import { env, OtpSenderKind } from "./config/env"`.
+  2. Còn lại (`OtpSenderKind.ZNS`):
+
+     ```ts
+     const tokens = new ZaloOaTokenStore({
+       appId: env.ZALO_APP_ID ?? "",
+       appSecret: env.ZALO_APP_SECRET ?? "",
+       initialRefreshToken: env.ZALO_OA_REFRESH_TOKEN,
+     });
+     return new ZnsOtpSender(tokens, { templateId: env.ZNS_OTP_TEMPLATE_ID ?? "", otpParam: env.ZNS_OTP_PARAM });
+     ```
+
+     `?? ""` chỉ để qua kiểu TypeScript (các biến khai báo `optional` nên có kiểu `string | undefined`). Thực tế `env.ts` (8.1) đã bắt buộc chúng khi `OTP_SENDER=zns`.
+
+**`export const createApp = (overrides: Partial<AppDeps> = {})`** (sửa)
+
+1. Trong `deps` thêm `otpSender: overrides.otpSender ?? defaultOtpSender()`.
+2. `const otp = new OtpService(deps.otpSender)`: tạo **1** service, dùng chung.
+3. Truyền `otp` vào deps của cả 2 service, và `opts` cho `meRouter`:
+
+   ```ts
+   app.use("/api/auth", authRouter(new AuthService({ ...deps, otp }), { rateLimitMax: deps.authRateLimitMax }));
+   app.use("/api/me", meRouter(new MeService({ ...deps, otp }), { rateLimitMax: deps.authRateLimitMax }));
+   ```
+
+   `{ ...deps, otp }` = copy mọi field của `deps` rồi thêm `otp`. `AuthService` chỉ đọc `mailer`, `providers`, `otp`; `MeService` chỉ đọc `providers`, `otp`; field thừa không sao.
 
 **Cạm bẫy:**
 
-- **Không giới hạn số tin gửi.** Kẻ gian gọi `/phone/otp` liên tục thì OA hết tiền (*SMS pumping*). Cần đủ 2 lớp: cooldown + giới hạn theo giờ **cho từng SĐT** (trong `OtpService.send`, chặn spam 1 số bằng nhiều IP), và `limit` **theo IP** trên cả `/auth/phone/*` lẫn `/me/phone/*` (chặn 1 IP / 1 tài khoản xoay vòng nhiều số).
+- **Không giới hạn số tin gửi.** Kẻ gian gọi `/phone/otp` liên tục thì OA hết tiền (_SMS pumping_: spam gửi tin để đốt tiền của mình). Cần đủ 2 lớp: cooldown + giới hạn theo giờ **cho từng SĐT** (trong `OtpService.send`, chặn spam 1 số bằng nhiều IP), và `limit` **theo IP** trên cả `/auth/phone/*` lẫn `/me/phone/*` (chặn 1 IP / 1 tài khoản xoay vòng nhiều số).
 - **Kiểm tra cooldown rồi mới tạo mã mà không khoá** → 2 request song song cùng qua kiểm tra, gửi 2 tin. Phải `lockPhone` trong cùng transaction với `sendStats` và `replace`.
 - **Gọi ZNS trong transaction** → giữ khoá + connection vài giây mỗi lần gửi, cạn pool khi đông người.
 - **Lưu mã bằng SHA-256 thuần** → lộ DB là dò ra mã ngay (chỉ 10⁶ khả năng). Phải dùng HMAC.
-- Kiểm tra số lần nhập bằng SELECT rồi mới UPDATE → đoán song song vượt giới hạn 5 lần.
-- Dùng chung mã cho "login" và "link" → mã đăng nhập bị dùng để gắn SĐT vào tài khoản khác.
+- **Kiểm tra số lần nhập bằng SELECT rồi mới UPDATE** → đoán song song vượt giới hạn 5 lần.
+- **Dùng chung mã cho "login" và "link"** → mã đăng nhập bị dùng để gắn SĐT vào tài khoản khác.
 - **Refresh token OA bị dùng 2 lần** → mất quyền gửi ZNS, phải cấp quyền lại bằng tay. Đừng tự viết đoạn refresh ở chỗ khác, ví dụ một cron job riêng.
 - **Chạy 2 môi trường (staging + prod) chung 1 OA**: mỗi môi trường có DB riêng, cùng refresh token của 1 OA → làm hỏng token của nhau. Dùng OA (hoặc app) riêng cho mỗi môi trường, hoặc staging dùng `OTP_SENDER=console`.
-- `expires_in` của Zalo là **chuỗi**: khai báo là số thuần trong zod sẽ lỗi, phải dùng coerce.
+- `expires_in` của Zalo là **chuỗi**: khai báo `z.number()` thuần sẽ lỗi, phải dùng `z.coerce.number()`.
 - SĐT không có Zalo thì không nhận được OTP. Cần phương án dự phòng (SMS) → xem [Mở rộng sau](04-ZALO-MINI-APP.md#mo-rong).
 
 **Test:**
 
-- `tests/helpers.ts`:
-  - `class FakeOtpSender implements OtpSender`: mảng `sent` (mỗi phần tử có `phone`, `code`); cờ `fail` (mặc định `false`); `send` ném lỗi khi `fail`, không thì thêm vào `sent`; `lastCode(phone)` trả mã gần nhất gửi tới `phone`, không có thì ném lỗi.
-  - `testApp(overrides)`: tạo thêm 1 `FakeOtpSender`, truyền vào `createApp` làm `otpSender` (vẫn để `overrides` ghi đè được), trả thêm `otp` (`{ app, mailer, google, otp }`).
-  - `resetDb`: truncate thêm `otp_codes` và `zalo_oa_tokens`.
-- `tests/phone.test.ts` (`beforeEach`: `resetDb()`, `otp.sent.length = 0`, `otp.fail = false`; helper `sendOtp(phone = "0912345678")`, `verifyOtp(code, phone = "0912345678")`):
-  - `normalizeVnPhone`:
-    - đúng: `0912345678`, `+84 912 345 678`, `84-912-345-678` → `84912345678`; `0381234567` → `84381234567`;
-    - sai: `0123`, `0212345678` (số bàn), `09123456789` (11 số), `abc` → `null`.
-  - Gửi → `{ expiresIn: 300, resendAfter: 60 }`, mã 6 số → nhập đúng → `isNewUser`, `phone: 84912345678`, `email: null`, `name: "Người dùng 5678"`.
-  - Lần sau (viết số dạng `+84...`) → cùng user. Dùng hàm `skipCooldown()` lùi `created_at` 61 giây.
-  - DB lưu hash 64 ký tự hex, không chứa mã.
-  - Mã dùng 2 lần → lần 2 400.
-  - Sai 5 lần → mã đúng cũng 400.
-  - Hết hạn → 400.
-  - Gửi lại trong 60 giây → 429 `OTP_COOLDOWN`; sau 60 giây gửi lại thì mã cũ chết, mã mới dùng được.
-  - 6 lần trong 1 giờ → 429 `OTP_LIMIT`.
-  - 2 request gửi mã **song song** cho cùng SĐT (`Promise.all`) → status sắp xếp lại là `[200, 429]`, fake sender chỉ nhận **1** mã.
-  - `fail = true` → 503 `OTP_SEND_FAILED`; tắt `fail` → gửi lại được ngay (không dính cooldown).
-  - SĐT sai (`12345`) → 422.
-  - Gắn SĐT:
-    - user email gắn SĐT → đăng nhập bằng SĐT ra đúng user đó;
-    - SĐT của người khác → 409 và **không gửi tin** (`sent.length` không đổi);
-    - mã "login" không dùng để gắn được;
-    - `testApp({ authRateLimitMax: 3 })`: 1 user gọi `POST /api/me/phone/otp` với 3 SĐT khác nhau → đều 200; SĐT thứ 4 → 429 `TOO_MANY_REQUESTS` (giới hạn theo IP, không phải theo SĐT).
-  - Gỡ SĐT: là cách duy nhất → `LAST_LOGIN_METHOD`; có email + mật khẩu → 204.
-  - User chỉ có SĐT đặt mật khẩu → `EMAIL_REQUIRED`.
-- `tests/zns.test.ts` (giả `fetch` bằng `vi.spyOn`, khôi phục sau mỗi test; helper `mockZalo(znsReplies)` (mặc định `[0]`): URL `oauth.zaloapp.com` trả lần lượt cặp token `at-1`/`rt-1`, `at-2`/`rt-2`... với `expires_in` dạng chuỗi, URL khác trả `error` lấy lần lượt từ `znsReplies` (hết thì 0); `config` với `appId` `app-1`, `appSecret` `secret-1`, `initialRefreshToken` `rt-0`):
-  - `ZaloOaTokenStore`:
-    - Lần đầu: body đúng `refresh_token=rt-0&app_id=app-1&grant_type=refresh_token`, header `secret_key`; DB lưu refresh token **mới**.
-    - 5 lời gọi cùng lúc + 1 lời gọi sau → `fetch` chỉ được gọi 1 lần.
-    - Instance mới (giả lập restart) → đọc token trong DB, không refresh.
-    - Token trong DB còn 1 phút → refresh bằng refresh token **mới nhất trong DB** (`rt-1`, không phải `rt-0`).
-    - Zalo trả lỗi → ném lỗi, bảng vẫn rỗng.
-  - `ZnsOtpSender`:
-    - Đúng URL, header `access_token`, body (`tracking_id` 32 ký tự hex).
-    - `-118` → ném `ZnsError` (message có mã `-118`).
-    - `-124` rồi `0` → thứ tự gọi là `oauth → zns → oauth → zns`.
-    - `-124` hai lần liền → ném `ZnsError` (message có mã `-124`), không lặp vô hạn.
-- `tests/google.test.ts`: test "Google không xác minh email → 400 `EMAIL_NOT_VERIFIED`" của bước 7 đổi thành: Google không xác minh email → **tạo user mới** với `email: null`, không gộp với user trùng email.
+**`tests/helpers.ts`:**
 
-**Thử bằng tay (không cần Zalo):** `OTP_SENDER=console`, chạy `pnpm dev`, gọi `POST /api/auth/phone/otp`, đọc mã trong log (field `otp`), rồi gọi `/phone/verify`.
+- **`export class FakeOtpSender implements OtpSender`**: sender giả, không gửi gì, chỉ lưu mã để test đọc lại.
+  - `readonly sent: { phone: string; code: string }[] = []`; `fail = false`.
+  - `send = async (phone: string, code: string) => { ... }`: `this.fail` → `throw new Error("ZNS down")` (giả lập Zalo lỗi); không thì `this.sent.push({ phone, code })`.
+  - `lastCode = (phone: string): string => { ... }`: `this.sent.filter((m) => m.phone === phone).at(-1)?.code`, không có thì `throw new Error(...)`. Test dùng để "đọc tin nhắn" lấy mã.
+- **`export const testApp = (overrides: Partial<AppDeps> = {}) => { ... }`**: tạo thêm `const otp = new FakeOtpSender()`, gọi `createApp({ mailer, providers: [google], otpSender: otp, ...overrides })`, trả `{ app, mailer, google, otp }`.
+- **`export const resetDb = async () => { ... }`**: `TRUNCATE users, otp_codes, zalo_oa_tokens CASCADE`.
+- Các helper khác của file (`FakeMailer`, `FakeProvider`, `registerUser`, `makeAdmin`) cũng ở dạng arrow như phase 1, 2. `new FakeProvider(ProviderName.GOOGLE)` dùng enum, không viết `"google"`.
+- Test so mã lỗi bằng enum: `expect(res.body.error.code).toBe(ErrorCode.OTP_COOLDOWN)` (import `ErrorCode` từ `@/errors`).
+
+**`tests/phone.test.ts`** (`beforeEach`: `resetDb()`, `otp.sent.length = 0`, `otp.fail = false`; helper `sendOtp(phone = "0912345678")`, `verifyOtp(code, phone = "0912345678")`; `skipCooldown()` lùi `created_at` của mọi mã 61 giây):
+
+| Ca | Mong đợi |
+| --- | --- |
+| `normalizeVnPhone` với `0912345678`, `+84 912 345 678`, `84-912-345-678` | `84912345678`; `0381234567` → `84381234567` |
+| `normalizeVnPhone` với `0123`, `0212345678` (số bàn), `09123456789` (11 số), `abc` | `null` |
+| Gửi mã → nhập đúng | `{ expiresIn: 300, resendAfter: 60 }`, mã 6 số; verify → `isNewUser: true`, `phone: "84912345678"`, `email: null`, `name: "Người dùng 5678"` |
+| Lần sau đăng nhập (viết số dạng `+84...`, sau `skipCooldown()`) | Cùng user, `isNewUser: false` |
+| Đọc `code_hash` trong DB | 64 ký tự hex, không chứa mã |
+| Dùng 1 mã 2 lần | Lần 2 `400` |
+| Sai 5 lần rồi nhập mã đúng | `400` |
+| Mã hết hạn (sửa `expires_at` về quá khứ) | `400` |
+| Gửi lại trong 60 giây | `429 OTP_COOLDOWN`; sau `skipCooldown()` gửi lại thì mã cũ `400`, mã mới dùng được |
+| Gửi 6 lần trong 1 giờ | Lần 6 `429 OTP_LIMIT` |
+| 2 request gửi mã **song song** cùng SĐT (`Promise.all`) | Status sắp xếp lại là `[200, 429]`, `otp.sent` chỉ có **1** mã |
+| `otp.fail = true` rồi gửi | `503 OTP_SEND_FAILED`; tắt `fail` → gửi lại được ngay (không dính cooldown) |
+| SĐT sai (`12345`) | `422` |
+| User email gắn SĐT → đăng nhập bằng SĐT | Ra đúng user đó |
+| Gắn SĐT đã thuộc người khác | `409`, **không gửi tin** (`otp.sent.length` không đổi) |
+| Dùng mã `login` để gắn SĐT | `400` |
+| `testApp({ authRateLimitMax: 3 })`: 1 user gọi `POST /api/me/phone/otp` với 4 SĐT khác nhau | 3 lần đầu `200`, lần 4 `429 TOO_MANY_REQUESTS` (giới hạn theo IP) |
+| Gỡ SĐT khi SĐT là cách đăng nhập duy nhất | `400 LAST_LOGIN_METHOD`; user có email + mật khẩu → `204` |
+| User chỉ có SĐT đặt mật khẩu | `400 EMAIL_REQUIRED` |
+
+**`tests/zns.test.ts`**: giả `fetch` bằng `vi.spyOn(globalThis, "fetch")`, khôi phục sau mỗi test. Helper `mockZalo(znsReplies = [0])`: URL `oauth.zaloapp.com` trả lần lượt `at-1`/`rt-1`, `at-2`/`rt-2`... (`expires_in` dạng chuỗi); URL khác (ZNS) trả `error` lấy lần lượt từ `znsReplies` (hết thì `0`). `config`: `appId: "app-1"`, `appSecret: "secret-1"`, `initialRefreshToken: "rt-0"`.
+
+| Ca | Mong đợi |
+| --- | --- |
+| `ZaloOaTokenStore` lần đầu | Body đúng `refresh_token=rt-0&app_id=app-1&grant_type=refresh_token`, header `secret_key`; DB lưu refresh token **mới** (`rt-1`) |
+| 5 lời gọi `getAccessToken` cùng lúc + 1 lời gọi sau | `fetch` chỉ được gọi 1 lần |
+| Tạo instance mới (giả lập restart) | Đọc token trong DB, không refresh |
+| Token trong DB còn 1 phút | Refresh bằng refresh token **mới nhất trong DB** (`rt-1`, không phải `rt-0`) |
+| Zalo trả lỗi khi refresh | Ném lỗi, bảng vẫn rỗng |
+| `ZnsOtpSender` gửi bình thường | Đúng URL, header `access_token`, body có `tracking_id` 32 ký tự hex |
+| ZNS trả `-118` | Ném `ZnsError`, message có `-118` |
+| ZNS trả `-124` rồi `0` | Thứ tự gọi: `oauth → zns → oauth → zns` |
+| ZNS trả `-124` hai lần liền | Ném `ZnsError` (message có `-124`), không lặp vô hạn |
+
+**`tests/google.test.ts`:** test "Google không xác minh email → 400 `EMAIL_NOT_VERIFIED`" của phase 2 đổi thành: Google không xác minh email → **tạo user mới** với `email: null`, không gộp với user trùng email.
+
+**Thử bằng tay (không cần Zalo):** `OTP_SENDER=console`, chạy `pnpm dev`, gọi `POST /api/auth/phone/otp { "phone": "0912345678" }`, đọc mã trong log (field `otp`), rồi gọi `POST /api/auth/phone/verify { "phone": "0912345678", "code": "<mã>" }` → `200` kèm `isNewUser: true`.
 
 ---
 
@@ -539,6 +863,12 @@ ZNS_OTP_PARAM=otp
 ```ts
 import { z } from "zod";
 
+/** Cách gửi mã OTP. Khai báo ngay trong env.ts: env.ts không được import module khác của app (logger lại import env). */
+export enum OtpSenderKind {
+  CONSOLE = "console",
+  ZNS = "zns",
+}
+
 // "true"/"false" trong env là chuỗi; z.coerce.boolean() biến "false" thành true -> phải tự đổi.
 const bool = z.enum(["true", "false"]).transform((v) => v === "true");
 const csv = z
@@ -574,7 +904,7 @@ const schema = z
     MAIL_FROM: z.string().default("Rian <no-reply@rian.tech>"),
     GOOGLE_CLIENT_IDS: csv,
     OTP_SECRET: z.string().min(32, "OTP_SECRET phải dài ít nhất 32 ký tự"),
-    OTP_SENDER: z.enum(["console", "zns"]).default("console"),
+    OTP_SENDER: z.enum(OtpSenderKind).default(OtpSenderKind.CONSOLE),
     ZALO_APP_ID: z.string().optional(),
     ZALO_APP_SECRET: z.string().optional(),
     ZALO_OA_REFRESH_TOKEN: z.string().optional(),
@@ -582,14 +912,14 @@ const schema = z
     ZNS_OTP_PARAM: z.string().default("otp"),
   })
   .superRefine((e, ctx) => {
-    if (e.NODE_ENV === "production" && e.OTP_SENDER === "console") {
+    if (e.NODE_ENV === "production" && e.OTP_SENDER === OtpSenderKind.CONSOLE) {
       ctx.addIssue({
         code: "custom",
         path: ["OTP_SENDER"],
         message: "Production không được in OTP ra log",
       });
     }
-    if (e.OTP_SENDER === "zns") {
+    if (e.OTP_SENDER === OtpSenderKind.ZNS) {
       for (const key of ["ZALO_APP_ID", "ZALO_APP_SECRET", "ZNS_OTP_TEMPLATE_ID"] as const) {
         if (!e[key])
           ctx.addIssue({ code: "custom", path: [key], message: "Bắt buộc khi OTP_SENDER=zns" });
@@ -609,11 +939,55 @@ export const env = parsed.data;
 **`src/errors.ts`**
 
 ```ts
+/** Mọi mã lỗi API trả về (`error.code`). Client switch theo mã này. Khai báo trước các lớp lỗi (enum không hoist). */
+export enum ErrorCode {
+  // Chung
+  APP_ERROR = "APP_ERROR",
+  VALIDATION_ERROR = "VALIDATION_ERROR",
+  INVALID_JSON = "INVALID_JSON",
+  INTERNAL_ERROR = "INTERNAL_ERROR",
+  BAD_REQUEST = "BAD_REQUEST",
+  UNAUTHORIZED = "UNAUTHORIZED",
+  FORBIDDEN = "FORBIDDEN",
+  NOT_FOUND = "NOT_FOUND",
+  CONFLICT = "CONFLICT",
+  TOO_MANY_REQUESTS = "TOO_MANY_REQUESTS",
+  SERVICE_UNAVAILABLE = "SERVICE_UNAVAILABLE",
+  // Phase 1
+  EMAIL_TAKEN = "EMAIL_TAKEN",
+  INVALID_CREDENTIALS = "INVALID_CREDENTIALS",
+  INVALID_TOKEN = "INVALID_TOKEN",
+  USER_NOT_FOUND = "USER_NOT_FOUND",
+  INVALID_REFRESH_TOKEN = "INVALID_REFRESH_TOKEN",
+  REFRESH_TOKEN_REUSED = "REFRESH_TOKEN_REUSED",
+  SESSION_NOT_FOUND = "SESSION_NOT_FOUND",
+  WRONG_PASSWORD = "WRONG_PASSWORD",
+  EMAIL_ALREADY_VERIFIED = "EMAIL_ALREADY_VERIFIED",
+  CANNOT_CHANGE_OWN_ROLE = "CANNOT_CHANGE_OWN_ROLE",
+  // Phase 2
+  INVALID_PROVIDER_TOKEN = "INVALID_PROVIDER_TOKEN",
+  UNKNOWN_PROVIDER = "UNKNOWN_PROVIDER",
+  PROVIDER_ALREADY_LINKED = "PROVIDER_ALREADY_LINKED",
+  IDENTITY_IN_USE = "IDENTITY_IN_USE",
+  IDENTITY_NOT_FOUND = "IDENTITY_NOT_FOUND",
+  LAST_LOGIN_METHOD = "LAST_LOGIN_METHOD",
+  // Phase 3
+  NO_EMAIL = "NO_EMAIL",
+  EMAIL_REQUIRED = "EMAIL_REQUIRED",
+  OTP_COOLDOWN = "OTP_COOLDOWN",
+  OTP_LIMIT = "OTP_LIMIT",
+  OTP_SEND_FAILED = "OTP_SEND_FAILED",
+  OTP_INVALID = "OTP_INVALID",
+  PHONE_ALREADY_LINKED = "PHONE_ALREADY_LINKED",
+  PHONE_IN_USE = "PHONE_IN_USE",
+  PHONE_NOT_FOUND = "PHONE_NOT_FOUND",
+}
+
 export class AppError extends Error {
   constructor(
     public readonly statusCode: number,
     message: string,
-    public readonly code = "APP_ERROR",
+    public readonly code: ErrorCode = ErrorCode.APP_ERROR,
     public readonly details?: unknown,
   ) {
     super(message);
@@ -622,43 +996,43 @@ export class AppError extends Error {
 }
 
 export class BadRequestError extends AppError {
-  constructor(message = "Bad request", code = "BAD_REQUEST") {
+  constructor(message = "Bad request", code = ErrorCode.BAD_REQUEST) {
     super(400, message, code);
   }
 }
 
 export class UnauthorizedError extends AppError {
-  constructor(message = "Authentication required", code = "UNAUTHORIZED") {
+  constructor(message = "Authentication required", code = ErrorCode.UNAUTHORIZED) {
     super(401, message, code);
   }
 }
 
 export class ForbiddenError extends AppError {
-  constructor(message = "Forbidden", code = "FORBIDDEN") {
+  constructor(message = "Forbidden", code = ErrorCode.FORBIDDEN) {
     super(403, message, code);
   }
 }
 
 export class NotFoundError extends AppError {
-  constructor(message = "Not found", code = "NOT_FOUND") {
+  constructor(message = "Not found", code = ErrorCode.NOT_FOUND) {
     super(404, message, code);
   }
 }
 
 export class ConflictError extends AppError {
-  constructor(message = "Conflict", code = "CONFLICT") {
+  constructor(message = "Conflict", code = ErrorCode.CONFLICT) {
     super(409, message, code);
   }
 }
 
 export class TooManyRequestsError extends AppError {
-  constructor(message = "Too many requests", code = "TOO_MANY_REQUESTS") {
+  constructor(message = "Too many requests", code = ErrorCode.TOO_MANY_REQUESTS) {
     super(429, message, code);
   }
 }
 
 export class ServiceUnavailableError extends AppError {
-  constructor(message = "Service unavailable", code = "SERVICE_UNAVAILABLE") {
+  constructor(message = "Service unavailable", code = ErrorCode.SERVICE_UNAVAILABLE) {
     super(503, message, code);
   }
 }
@@ -703,11 +1077,11 @@ import { z } from "zod";
  * Chuẩn hoá SĐT di động Việt Nam về dạng 84xxxxxxxxx (dạng ZNS và Zalo dùng).
  * Nhận: "0912345678", "+84 912 345 678", "84-912-345-678". Sai -> null.
  */
-export function normalizeVnPhone(input: string): string | null {
+export const normalizeVnPhone = (input: string): string | null => {
   const compact = input.replace(/[\s.()-]/g, "");
   const m = compact.match(/^(?:\+?84|0)([35789]\d{8})$/);
   return m ? `84${m[1]}` : null;
-}
+};
 
 export const phoneSchema = z
   .string()
@@ -728,16 +1102,16 @@ export const phoneSchema = z
 import type { z } from "zod";
 
 /** fetch + timeout + kiểm tra status + parse JSON theo schema Zod. */
-export async function fetchJson<T>(
+export const fetchJson = async <T>(
   url: string,
   schema: z.ZodType<T>,
   init: RequestInit = {},
   timeoutMs = 10_000,
-): Promise<T> {
+): Promise<T> => {
   const res = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs) });
   if (!res.ok) throw new Error(`HTTP ${res.status} from ${new URL(url).host}`);
   return schema.parse(await res.json());
-}
+};
 ```
 
 **`src/modules/users/users.repo.ts`**
@@ -745,7 +1119,10 @@ export async function fetchJson<T>(
 ```ts
 import { type Db, pool } from "@/db/pool";
 
-export type Role = "user" | "admin";
+export enum Role {
+  USER = "user",
+  ADMIN = "admin",
+}
 
 export interface UserRow {
   id: string;
@@ -761,38 +1138,36 @@ export interface UserRow {
 }
 
 /** Dạng trả cho client. Không bao giờ trả password_hash. */
-export function toPublicUser(u: UserRow) {
-  return {
-    id: u.id,
-    email: u.email,
-    emailVerified: u.email_verified_at !== null,
-    phone: u.phone,
-    name: u.name,
-    avatarUrl: u.avatar_url,
-    role: u.role,
-    hasPassword: u.password_hash !== null,
-    createdAt: u.created_at,
-  };
-}
+export const toPublicUser = (u: UserRow) => ({
+  id: u.id,
+  email: u.email,
+  emailVerified: u.email_verified_at !== null,
+  phone: u.phone,
+  name: u.name,
+  avatarUrl: u.avatar_url,
+  role: u.role,
+  hasPassword: u.password_hash !== null,
+  createdAt: u.created_at,
+});
 export type PublicUser = ReturnType<typeof toPublicUser>;
 
 export const usersRepo = {
-  async findById(id: string, db: Db = pool): Promise<UserRow | undefined> {
+  findById: async (id: string, db: Db = pool): Promise<UserRow | undefined> => {
     const { rows } = await db.query<UserRow>("SELECT * FROM users WHERE id = $1", [id]);
     return rows[0];
   },
 
-  async findByEmail(email: string, db: Db = pool): Promise<UserRow | undefined> {
+  findByEmail: async (email: string, db: Db = pool): Promise<UserRow | undefined> => {
     const { rows } = await db.query<UserRow>("SELECT * FROM users WHERE email = $1", [email]);
     return rows[0];
   },
 
-  async findByPhone(phone: string, db: Db = pool): Promise<UserRow | undefined> {
+  findByPhone: async (phone: string, db: Db = pool): Promise<UserRow | undefined> => {
     const { rows } = await db.query<UserRow>("SELECT * FROM users WHERE phone = $1", [phone]);
     return rows[0];
   },
 
-  async create(
+  create: async (
     input: {
       email: string | null;
       phone?: string;
@@ -802,7 +1177,7 @@ export const usersRepo = {
       emailVerified?: boolean; // true khi provider đã xác minh email (Google)
     },
     db: Db = pool,
-  ): Promise<UserRow> {
+  ): Promise<UserRow> => {
     const { rows } = await db.query<UserRow>(
       `INSERT INTO users (email, password_hash, name, avatar_url, email_verified_at, phone)
        VALUES ($1, $2, $3, $4, CASE WHEN $5::boolean THEN now() END, $6)
@@ -820,10 +1195,10 @@ export const usersRepo = {
   },
 
   /** Chỉ cập nhật field được truyền. `avatarUrl: null` = xoá ảnh. */
-  async updateProfile(
+  updateProfile: async (
     id: string,
     input: { name?: string; avatarUrl?: string | null },
-  ): Promise<UserRow | undefined> {
+  ): Promise<UserRow | undefined> => {
     const { rows } = await pool.query<UserRow>(
       `UPDATE users
           SET name = COALESCE($2, name),
@@ -836,7 +1211,7 @@ export const usersRepo = {
     return rows[0];
   },
 
-  async updatePassword(id: string, passwordHash: string | null, db: Db = pool): Promise<void> {
+  updatePassword: async (id: string, passwordHash: string | null, db: Db = pool): Promise<void> => {
     await db.query("UPDATE users SET password_hash = $2, updated_at = now() WHERE id = $1", [
       id,
       passwordHash,
@@ -844,7 +1219,7 @@ export const usersRepo = {
   },
 
   /** Gọi nhiều lần không sao: đã xác minh rồi thì giữ nguyên thời điểm cũ. */
-  async markEmailVerified(id: string, db: Db = pool): Promise<void> {
+  markEmailVerified: async (id: string, db: Db = pool): Promise<void> => {
     await db.query(
       "UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()), updated_at = now() WHERE id = $1",
       [id],
@@ -852,11 +1227,11 @@ export const usersRepo = {
   },
 
   /** null = gỡ SĐT. Trùng SĐT user khác -> lỗi UNIQUE (23505). */
-  async setPhone(id: string, phone: string | null, db: Db = pool): Promise<void> {
+  setPhone: async (id: string, phone: string | null, db: Db = pool): Promise<void> => {
     await db.query("UPDATE users SET phone = $2, updated_at = now() WHERE id = $1", [id, phone]);
   },
 
-  async setRole(id: string, role: Role): Promise<UserRow | undefined> {
+  setRole: async (id: string, role: Role): Promise<UserRow | undefined> => {
     const { rows } = await pool.query<UserRow>(
       "UPDATE users SET role = $2, updated_at = now() WHERE id = $1 RETURNING *",
       [id, role],
@@ -865,7 +1240,7 @@ export const usersRepo = {
   },
 
   /** Phân trang + tìm theo email/tên. Dùng strpos thay LIKE để khỏi phải escape % và _. */
-  async list(input: { limit: number; offset: number; q?: string }) {
+  list: async (input: { limit: number; offset: number; q?: string }) => {
     const where =
       "($1::text IS NULL OR strpos(lower(email), lower($1)) > 0 OR strpos(lower(name), lower($1)) > 0 OR strpos(phone, $1) > 0)";
     const [items, total] = await Promise.all([
@@ -881,7 +1256,7 @@ export const usersRepo = {
   },
 
   /** Xoá hẳn. sessions (và các bảng con sau này) tự xoá theo nhờ ON DELETE CASCADE. */
-  async delete(id: string): Promise<void> {
+  delete: async (id: string): Promise<void> => {
     await pool.query("DELETE FROM users WHERE id = $1", [id]);
   },
 };
@@ -892,14 +1267,18 @@ export const usersRepo = {
 ```ts
 import { type Db, pool } from "@/db/pool";
 
-export type OtpPurpose = "login" | "link";
+/** Mã dùng để đăng nhập hay để gắn SĐT. Giá trị phải khớp CHECK của cột otp_codes.purpose. */
+export enum OtpPurpose {
+  LOGIN = "login",
+  LINK = "link",
+}
 
 export const otpRepo = {
   /** Huỷ mã cũ còn hiệu lực rồi tạo mã mới. Trả id mã mới. */
-  async replace(
+  replace: async (
     input: { phone: string; purpose: OtpPurpose; codeHash: string; ttlSeconds: number },
     db: Db = pool,
-  ): Promise<string> {
+  ): Promise<string> => {
     await db.query(
       `UPDATE otp_codes SET consumed_at = now()
         WHERE phone = $1 AND purpose = $2 AND consumed_at IS NULL`,
@@ -914,7 +1293,7 @@ export const otpRepo = {
     return (rows[0] as { id: string }).id;
   },
 
-  async delete(id: string): Promise<void> {
+  delete: async (id: string): Promise<void> => {
     await pool.query("DELETE FROM otp_codes WHERE id = $1", [id]);
   },
 
@@ -922,15 +1301,15 @@ export const otpRepo = {
    * Khoá theo SĐT tới hết transaction (phải truyền `tx`). Request gửi mã khác cho cùng SĐT
    * phải chờ, nên không có 2 request cùng lọt qua bước kiểm tra cooldown / giới hạn giờ.
    */
-  async lockPhone(phone: string, db: Db): Promise<void> {
+  lockPhone: async (phone: string, db: Db): Promise<void> => {
     await db.query("SELECT pg_advisory_xact_lock(hashtext($1))", [phone]);
   },
 
   /** Mã gần nhất + số mã đã gửi trong 1 giờ qua (cho cả 2 mục đích: tính chung chi phí SMS). */
-  async sendStats(
+  sendStats: async (
     phone: string,
     db: Db = pool,
-  ): Promise<{ lastAt: Date | null; lastHour: number }> {
+  ): Promise<{ lastAt: Date | null; lastHour: number }> => {
     const { rows } = await db.query<{ last_at: Date | null; last_hour: number }>(
       `SELECT max(created_at) AS last_at,
               count(*) FILTER (WHERE created_at > now() - interval '1 hour')::int AS last_hour
@@ -945,11 +1324,11 @@ export const otpRepo = {
    * Tăng attempts của mã còn hiệu lực mới nhất và trả nó về, trong 1 câu UPDATE.
    * Đã hết lượt (attempts >= max) thì không trả gì -> đoán song song cũng không vượt max.
    */
-  async attempt(
+  attempt: async (
     phone: string,
     purpose: OtpPurpose,
     maxAttempts: number,
-  ): Promise<{ id: string; code_hash: string; attempts: number } | undefined> {
+  ): Promise<{ id: string; code_hash: string; attempts: number } | undefined> => {
     const { rows } = await pool.query<{ id: string; code_hash: string; attempts: number }>(
       `UPDATE otp_codes SET attempts = attempts + 1
         WHERE id = (
@@ -964,7 +1343,7 @@ export const otpRepo = {
   },
 
   /** Đánh dấu đã dùng. false = request khác vừa dùng mất rồi. */
-  async consume(id: string): Promise<boolean> {
+  consume: async (id: string): Promise<boolean> => {
     const { rowCount } = await pool.query(
       "UPDATE otp_codes SET consumed_at = now() WHERE id = $1 AND consumed_at IS NULL",
       [id],
@@ -981,14 +1360,14 @@ import { logger } from "@/config/logger";
 
 /** Gửi mã OTP tới SĐT. Lỗi (hết quota, SĐT không có Zalo...) -> ném lỗi. */
 export interface OtpSender {
-  send(phone: string, code: string): Promise<void>;
+  send: (phone: string, code: string) => Promise<void>;
 }
 
 /** Dev: in mã ra log thay vì gửi thật. env.ts chặn dùng cái này ở production. */
 export class ConsoleOtpSender implements OtpSender {
-  async send(phone: string, code: string): Promise<void> {
+  send = async (phone: string, code: string): Promise<void> => {
     logger.info({ phone, otp: code }, "OTP (console sender, not really sent)");
-  }
+  };
 }
 ```
 
@@ -1031,17 +1410,17 @@ export class ZaloOaTokenStore {
   constructor(private readonly config: Config) {}
 
   /** `staleToken`: token vừa bị Zalo từ chối (-124) -> bắt buộc lấy token khác. */
-  async getAccessToken(staleToken?: string): Promise<string> {
+  getAccessToken = async (staleToken?: string): Promise<string> => {
     const c = this.cached;
     if (c && c.token !== staleToken && c.expiresAt - EARLY_REFRESH_MS > Date.now()) return c.token;
     this.inflight ??= this.load(staleToken).finally(() => {
       this.inflight = undefined;
     });
     return this.inflight;
-  }
+  };
 
-  private load(staleToken?: string): Promise<string> {
-    return withTransaction(async (tx) => {
+  private load = (staleToken?: string): Promise<string> =>
+    withTransaction(async (tx) => {
       const { rows } = await tx.query<{
         access_token: string;
         refresh_token: string;
@@ -1086,7 +1465,6 @@ export class ZaloOaTokenStore {
       this.cached = { token: t.access_token, expiresAt: expiresAt.getTime() };
       return t.access_token;
     });
-  }
 }
 ```
 
@@ -1125,7 +1503,7 @@ export class ZnsOtpSender implements OtpSender {
     private readonly config: { templateId: string; otpParam: string },
   ) {}
 
-  async send(phone: string, code: string): Promise<void> {
+  send = async (phone: string, code: string): Promise<void> => {
     const token = await this.tokens.getAccessToken();
     let res = await this.post(token, phone, code);
     if (res.error === TOKEN_INVALID) {
@@ -1133,10 +1511,10 @@ export class ZnsOtpSender implements OtpSender {
       res = await this.post(await this.tokens.getAccessToken(token), phone, code);
     }
     if (res.error !== 0) throw new ZnsError(res.error, res.message);
-  }
+  };
 
-  private post(accessToken: string, phone: string, code: string): Promise<ZnsResponse> {
-    return fetchJson(ZNS_URL, ZnsResponse, {
+  private post = (accessToken: string, phone: string, code: string): Promise<ZnsResponse> =>
+    fetchJson(ZNS_URL, ZnsResponse, {
       method: "POST",
       headers: { "Content-Type": "application/json", access_token: accessToken },
       body: JSON.stringify({
@@ -1147,7 +1525,6 @@ export class ZnsOtpSender implements OtpSender {
         tracking_id: randomUUID().replaceAll("-", ""),
       }),
     });
-  }
 }
 ```
 
@@ -1158,7 +1535,12 @@ import { createHmac, randomInt } from "node:crypto";
 import { env } from "@/config/env";
 import { logger } from "@/config/logger";
 import { withTransaction } from "@/db/pool";
-import { BadRequestError, ServiceUnavailableError, TooManyRequestsError } from "@/errors";
+import {
+  BadRequestError,
+  ErrorCode,
+  ServiceUnavailableError,
+  TooManyRequestsError,
+} from "@/errors";
 import { safeEqual } from "@/lib/crypto";
 import { type OtpPurpose, otpRepo } from "./otp.repo";
 import type { OtpSender } from "./otp-sender";
@@ -1173,14 +1555,13 @@ const MAX_ATTEMPTS = 5;
  * HMAC với khoá bí mật (không nằm trong DB) thì không dò được.
  * Gắn phone + purpose vào: mã của SĐT này / mục đích này không dùng cho cái khác được.
  */
-function hashOtp(phone: string, purpose: OtpPurpose, code: string): string {
-  return createHmac("sha256", env.OTP_SECRET).update(`${phone}:${purpose}:${code}`).digest("hex");
-}
+const hashOtp = (phone: string, purpose: OtpPurpose, code: string): string =>
+  createHmac("sha256", env.OTP_SECRET).update(`${phone}:${purpose}:${code}`).digest("hex");
 
 export class OtpService {
   constructor(private readonly sender: OtpSender) {}
 
-  async send(phone: string, purpose: OtpPurpose) {
+  send = async (phone: string, purpose: OtpPurpose) => {
     const code = randomInt(0, 1_000_000).toString().padStart(6, "0");
     const id = await withTransaction(async (tx) => {
       // Kiểm tra rồi mới tạo mã: phải khoá SĐT, không thì 2 request song song cùng qua kiểm tra.
@@ -1188,10 +1569,16 @@ export class OtpService {
       // Mỗi tin ZNS/SMS tốn tiền -> giới hạn theo SĐT (rate limit theo IP ở route là chưa đủ).
       const { lastAt, lastHour } = await otpRepo.sendStats(phone, tx);
       if (lastAt && Date.now() - lastAt.getTime() < OTP_RESEND_SECONDS * 1000) {
-        throw new TooManyRequestsError("Please wait before requesting a new code", "OTP_COOLDOWN");
+        throw new TooManyRequestsError(
+          "Please wait before requesting a new code",
+          ErrorCode.OTP_COOLDOWN,
+        );
       }
       if (lastHour >= MAX_SENDS_PER_HOUR) {
-        throw new TooManyRequestsError("Too many codes requested, try again later", "OTP_LIMIT");
+        throw new TooManyRequestsError(
+          "Too many codes requested, try again later",
+          ErrorCode.OTP_LIMIT,
+        );
       }
       return otpRepo.replace(
         { phone, purpose, codeHash: hashOtp(phone, purpose, code), ttlSeconds: OTP_TTL_SECONDS },
@@ -1205,20 +1592,23 @@ export class OtpService {
       // Gửi không được thì xoá mã: không tính vào cooldown, user bấm gửi lại được ngay.
       await otpRepo.delete(id);
       logger.error({ err, phone }, "Send OTP failed");
-      throw new ServiceUnavailableError("Could not send verification code", "OTP_SEND_FAILED");
+      throw new ServiceUnavailableError(
+        "Could not send verification code",
+        ErrorCode.OTP_SEND_FAILED,
+      );
     }
     return { expiresIn: OTP_TTL_SECONDS, resendAfter: OTP_RESEND_SECONDS };
-  }
+  };
 
   /** Đúng -> mã bị đánh dấu đã dùng. Sai / hết hạn / hết lượt -> 400 OTP_INVALID. */
-  async verify(phone: string, purpose: OtpPurpose, code: string): Promise<void> {
+  verify = async (phone: string, purpose: OtpPurpose, code: string): Promise<void> => {
     const row = await otpRepo.attempt(phone, purpose, MAX_ATTEMPTS);
-    const invalid = new BadRequestError("Invalid or expired code", "OTP_INVALID");
+    const invalid = new BadRequestError("Invalid or expired code", ErrorCode.OTP_INVALID);
     if (!row) throw invalid;
     if (!safeEqual(row.code_hash, hashOtp(phone, purpose, code))) throw invalid;
     // 2 request đúng mã cùng lúc: chỉ 1 cái consume được.
     if (!(await otpRepo.consume(row.id))) throw invalid;
-  }
+  };
 }
 ```
 
@@ -1276,10 +1666,17 @@ export type ResetPasswordInput = z.infer<typeof resetPasswordSchema>;
 ```ts
 import { logger } from "@/config/logger";
 import { type Db, withTransaction } from "@/db/pool";
-import { BadRequestError, ConflictError, TooManyRequestsError, UnauthorizedError } from "@/errors";
+import {
+  BadRequestError,
+  ConflictError,
+  ErrorCode,
+  TooManyRequestsError,
+  UnauthorizedError,
+} from "@/errors";
 import { randomToken, sha256 } from "@/lib/crypto";
 import type { Mailer, MailMessage } from "@/lib/mailer";
 import { DUMMY_PASSWORD_HASH, hashPassword, verifyPassword } from "@/lib/password";
+import { OtpPurpose } from "@/modules/otp/otp.repo";
 import type { OtpService } from "@/modules/otp/otp.service";
 import { toPublicUser, type UserRow, usersRepo } from "@/modules/users/users.repo";
 import type { LoginInput, RegisterInput, ResetPasswordInput } from "./auth.schema";
@@ -1292,7 +1689,7 @@ import {
 } from "./providers/identity-provider";
 import { type ClientInfo, startSession } from "./session.service";
 import { sessionsRepo } from "./sessions.repo";
-import { userTokensRepo } from "./user-tokens.repo";
+import { TokenPurpose, userTokensRepo } from "./user-tokens.repo";
 
 const PG_UNIQUE_VIOLATION = "23505";
 const isUniqueViolation = (err: unknown) => (err as { code?: string }).code === PG_UNIQUE_VIOLATION;
@@ -1309,7 +1706,7 @@ export interface AuthDeps {
 export class AuthService {
   constructor(private readonly deps: AuthDeps) {}
 
-  async register(input: RegisterInput, client: ClientInfo) {
+  register = async (input: RegisterInput, client: ClientInfo) => {
     const passwordHash = await hashPassword(input.password);
     let user: UserRow;
     try {
@@ -1317,14 +1714,14 @@ export class AuthService {
     } catch (err) {
       // Dựa vào UNIQUE của DB (an toàn khi 2 request đăng ký cùng lúc), không check-rồi-insert.
       if (isUniqueViolation(err))
-        throw new ConflictError("Email already registered", "EMAIL_TAKEN");
+        throw new ConflictError("Email already registered", ErrorCode.EMAIL_TAKEN);
       throw err;
     }
     await this.sendVerification(user);
     return { user: toPublicUser(user), tokens: await startSession(user, client) };
-  }
+  };
 
-  async login(input: LoginInput, client: ClientInfo) {
+  login = async (input: LoginInput, client: ClientInfo) => {
     const user = await usersRepo.findByEmail(input.email);
     // Không có user / user chưa đặt mật khẩu vẫn băm 1 lần -> thời gian trả lời như sai mật khẩu.
     const ok = await verifyPassword(
@@ -1333,14 +1730,14 @@ export class AuthService {
     );
     // Cùng 1 lỗi cho mọi trường hợp: không cho biết email nào đã đăng ký.
     if (!user?.password_hash || !ok) {
-      throw new UnauthorizedError("Invalid email or password", "INVALID_CREDENTIALS");
+      throw new UnauthorizedError("Invalid email or password", ErrorCode.INVALID_CREDENTIALS);
     }
     return { user: toPublicUser(user), tokens: await startSession(user, client) };
-  }
+  };
 
   // ---------- Đăng nhập bằng provider bên ngoài (Google, Zalo...) ----------
 
-  async loginWithProvider(providerName: string, body: unknown, client: ClientInfo) {
+  loginWithProvider = async (providerName: string, body: unknown, client: ClientInfo) => {
     const profile = await findProvider(this.deps.providers, providerName).authenticate(body);
     let result: { user: UserRow; isNewUser: boolean };
     try {
@@ -1355,17 +1752,17 @@ export class AuthService {
       tokens: await startSession(result.user, client),
       isNewUser: result.isNewUser,
     };
-  }
+  };
 
   /**
    * 1. Đã liên kết -> trả user đó.
    * 2. Email (đã được provider xác minh) trùng user có sẵn -> liên kết vào user đó.
    * 3. Không thì tạo user mới.
    */
-  private async findOrCreateUser(
+  private findOrCreateUser = async (
     p: ExternalProfile,
     tx: Db,
-  ): Promise<{ user: UserRow; isNewUser: boolean }> {
+  ): Promise<{ user: UserRow; isNewUser: boolean }> => {
     const identity = await identitiesRepo.touch(p.provider, p.providerUserId, tx);
     if (identity) {
       const user = await usersRepo.findById(identity.user_id, tx);
@@ -1405,41 +1802,41 @@ export class AuthService {
       tx,
     );
     return { user, isNewUser: true };
-  }
+  };
 
   /**
    * Gắn tài khoản provider vào user CÓ SẴN (gộp theo email / SĐT).
    * User đó đã liên kết 1 tài khoản KHÁC cùng provider -> 409, không để UNIQUE (user_id, provider)
    * nổ thành 500. Ném lỗi trong transaction nên mọi thay đổi trước đó đều bị rollback.
    */
-  private async attachIdentity(userId: string, p: ExternalProfile, tx: Db) {
+  private attachIdentity = async (userId: string, p: ExternalProfile, tx: Db) => {
     const linked = await identitiesRepo.listForUser(userId, tx);
     if (linked.some((i) => i.provider === p.provider)) {
       throw new ConflictError(
         `Already linked another ${p.provider} account`,
-        "PROVIDER_ALREADY_LINKED",
+        ErrorCode.PROVIDER_ALREADY_LINKED,
       );
     }
     await identitiesRepo.create(
       { userId, provider: p.provider, providerUserId: p.providerUserId, email: p.email },
       tx,
     );
-  }
+  };
 
   // ---------- Đăng nhập bằng SĐT + OTP ----------
 
-  async requestPhoneLogin(phone: string) {
-    return this.deps.otp.send(phone, "login");
-  }
+  requestPhoneLogin = async (phone: string) => this.deps.otp.send(phone, OtpPurpose.LOGIN);
 
   /** Mã đúng -> đăng nhập; SĐT chưa có tài khoản thì tạo mới (đăng ký và đăng nhập là 1 bước). */
-  async loginWithPhone(phone: string, code: string, client: ClientInfo) {
-    await this.deps.otp.verify(phone, "login", code);
+  loginWithPhone = async (phone: string, code: string, client: ClientInfo) => {
+    await this.deps.otp.verify(phone, OtpPurpose.LOGIN, code);
     const { user, isNewUser } = await this.findOrCreateByPhone(phone);
     return { user: toPublicUser(user), tokens: await startSession(user, client), isNewUser };
-  }
+  };
 
-  private async findOrCreateByPhone(phone: string): Promise<{ user: UserRow; isNewUser: boolean }> {
+  private findOrCreateByPhone = async (
+    phone: string,
+  ): Promise<{ user: UserRow; isNewUser: boolean }> => {
     const found = await usersRepo.findByPhone(phone);
     if (found) return { user: found, isNewUser: false };
     try {
@@ -1456,40 +1853,40 @@ export class AuthService {
       if (!raced) throw err;
       return { user: raced, isNewUser: false };
     }
-  }
+  };
 
   // ---------- Xác minh email ----------
 
-  async verifyEmail(token: string) {
-    const userId = await userTokensRepo.consume(sha256(token), "verify_email");
-    if (!userId) throw new BadRequestError("Invalid or expired link", "INVALID_TOKEN");
+  verifyEmail = async (token: string) => {
+    const userId = await userTokensRepo.consume(sha256(token), TokenPurpose.VERIFY_EMAIL);
+    if (!userId) throw new BadRequestError("Invalid or expired link", ErrorCode.INVALID_TOKEN);
     await usersRepo.markEmailVerified(userId);
-  }
+  };
 
-  async resendVerification(userId: string) {
+  resendVerification = async (userId: string) => {
     const user = await usersRepo.findById(userId);
     if (!user) throw new UnauthorizedError();
-    if (!user.email) throw new BadRequestError("Account has no email", "NO_EMAIL");
+    if (!user.email) throw new BadRequestError("Account has no email", ErrorCode.NO_EMAIL);
     if (user.email_verified_at) {
-      throw new BadRequestError("Email already verified", "EMAIL_ALREADY_VERIFIED");
+      throw new BadRequestError("Email already verified", ErrorCode.EMAIL_ALREADY_VERIFIED);
     }
-    const last = await userTokensRepo.lastCreatedAt(userId, "verify_email");
+    const last = await userTokensRepo.lastCreatedAt(userId, TokenPurpose.VERIFY_EMAIL);
     if (last && Date.now() - last.getTime() < RESEND_COOLDOWN_MS) {
       throw new TooManyRequestsError("Please wait before requesting another email");
     }
     await this.sendVerification(user);
-  }
+  };
 
-  private async sendVerification(user: UserRow) {
+  private sendVerification = async (user: UserRow) => {
     if (!user.email) return;
     const email = user.email;
     const token = randomToken();
     await withTransaction(async (tx) => {
-      await userTokensRepo.invalidateAll(user.id, "verify_email", tx); // link cũ hết hiệu lực
+      await userTokensRepo.invalidateAll(user.id, TokenPurpose.VERIFY_EMAIL, tx); // link cũ hết hiệu lực
       await userTokensRepo.create(
         {
           userId: user.id,
-          purpose: "verify_email",
+          purpose: TokenPurpose.VERIFY_EMAIL,
           tokenHash: sha256(token),
           ttlMinutes: VERIFY_TTL_MINUTES,
         },
@@ -1497,21 +1894,21 @@ export class AuthService {
       );
     });
     this.sendInBackground(verifyEmailMessage(email, user.name, token));
-  }
+  };
 
   // ---------- Quên / đặt lại mật khẩu ----------
 
   /** Luôn "thành công" dù email có tồn tại hay không: không cho dò email đã đăng ký. */
-  async forgotPassword(email: string) {
+  forgotPassword = async (email: string) => {
     const user = await usersRepo.findByEmail(email);
     if (!user) return;
     const token = randomToken();
     await withTransaction(async (tx) => {
-      await userTokensRepo.invalidateAll(user.id, "reset_password", tx);
+      await userTokensRepo.invalidateAll(user.id, TokenPurpose.RESET_PASSWORD, tx);
       await userTokensRepo.create(
         {
           userId: user.id,
-          purpose: "reset_password",
+          purpose: TokenPurpose.RESET_PASSWORD,
           tokenHash: sha256(token),
           ttlMinutes: RESET_TTL_MINUTES,
         },
@@ -1519,31 +1916,35 @@ export class AuthService {
       );
     });
     this.sendInBackground(resetPasswordMessage(email, user.name, token));
-  }
+  };
 
-  async resetPassword(input: ResetPasswordInput) {
+  resetPassword = async (input: ResetPasswordInput) => {
     const hash = await hashPassword(input.newPassword);
     await withTransaction(async (tx) => {
-      const userId = await userTokensRepo.consume(sha256(input.token), "reset_password", tx);
-      if (!userId) throw new BadRequestError("Invalid or expired link", "INVALID_TOKEN");
+      const userId = await userTokensRepo.consume(
+        sha256(input.token),
+        TokenPurpose.RESET_PASSWORD,
+        tx,
+      );
+      if (!userId) throw new BadRequestError("Invalid or expired link", ErrorCode.INVALID_TOKEN);
       await usersRepo.updatePassword(userId, hash, tx);
       // Mở được link trong hộp thư = chứng minh sở hữu email.
       await usersRepo.markEmailVerified(userId, tx);
       // Có thể kẻ gian đang đăng nhập bằng mật khẩu cũ -> đá ra hết.
       await sessionsRepo.revokeAllForUser(userId, undefined, tx);
     });
-  }
+  };
 
   /**
    * Không await việc gửi mail:
    * - SMTP chậm không làm chậm API;
    * - forgot-password trả lời nhanh như nhau dù email có tồn tại hay không.
    */
-  private sendInBackground(msg: MailMessage) {
+  private sendInBackground = (msg: MailMessage) => {
     this.deps.mailer
       .send(msg)
       .catch((err) => logger.error({ err, to: msg.to }, "Send mail failed"));
-  }
+  };
 }
 ```
 
@@ -1566,7 +1967,7 @@ import {
 import type { AuthService } from "./auth.service";
 import { endSession, refreshSession } from "./session.service";
 
-export function authRouter(service: AuthService, opts: { rateLimitMax: number }) {
+export const authRouter = (service: AuthService, opts: { rateLimitMax: number }) => {
   const r = Router();
   // Tạo trong hàm (không phải biến module): mỗi app có bộ đếm riêng, test không ảnh hưởng nhau.
   const limit = authRateLimit(opts.rateLimitMax);
@@ -1629,14 +2030,20 @@ export function authRouter(service: AuthService, opts: { rateLimitMax: number })
   });
 
   return r;
-}
+};
 ```
 
 **`src/modules/me/me.service.ts`**
 
 ```ts
 import { withTransaction } from "@/db/pool";
-import { BadRequestError, ConflictError, NotFoundError, UnauthorizedError } from "@/errors";
+import {
+  BadRequestError,
+  ConflictError,
+  ErrorCode,
+  NotFoundError,
+  UnauthorizedError,
+} from "@/errors";
 import { hashPassword, verifyPassword } from "@/lib/password";
 import type { IdentityRow } from "@/modules/auth/identities.repo";
 import { identitiesRepo } from "@/modules/auth/identities.repo";
@@ -1646,6 +2053,7 @@ import {
   type ProviderName,
 } from "@/modules/auth/providers/identity-provider";
 import { sessionsRepo } from "@/modules/auth/sessions.repo";
+import { OtpPurpose } from "@/modules/otp/otp.repo";
 import type { OtpService } from "@/modules/otp/otp.service";
 import { toPublicUser, type UserRow, usersRepo } from "@/modules/users/users.repo";
 import type { ChangePasswordInput, DeleteAccountInput, UpdateProfileInput } from "./me.schema";
@@ -1658,22 +2066,21 @@ export interface MeDeps {
 const isUniqueViolation = (err: unknown) => (err as { code?: string }).code === "23505";
 
 /** Số cách user đang đăng nhập được. Mật khẩu mà không có email thì không dùng được. */
-function loginMethodCount(user: UserRow, identities: IdentityRow[]): number {
-  return identities.length + (user.password_hash && user.email ? 1 : 0) + (user.phone ? 1 : 0);
-}
+const loginMethodCount = (user: UserRow, identities: IdentityRow[]): number =>
+  identities.length + (user.password_hash && user.email ? 1 : 0) + (user.phone ? 1 : 0);
 
 export class MeService {
   constructor(private readonly deps: MeDeps) {}
 
-  private async getUser(userId: string): Promise<UserRow> {
+  private getUser = async (userId: string): Promise<UserRow> => {
     const user = await usersRepo.findById(userId);
     // Token còn hạn nhưng user đã bị xoá.
-    if (!user) throw new NotFoundError("User not found", "USER_NOT_FOUND");
+    if (!user) throw new NotFoundError("User not found", ErrorCode.USER_NOT_FOUND);
     return user;
-  }
+  };
 
   /** Profile + các cách đăng nhập đã liên kết (để màn "Tài khoản" hiện nút Liên kết/Huỷ). */
-  async getProfile(userId: string) {
+  getProfile = async (userId: string) => {
     const user = await this.getUser(userId);
     const identities = await identitiesRepo.listForUser(userId);
     return {
@@ -1684,54 +2091,54 @@ export class MeService {
         linkedAt: i.created_at,
       })),
     };
-  }
+  };
 
-  async updateProfile(userId: string, input: UpdateProfileInput) {
+  updateProfile = async (userId: string, input: UpdateProfileInput) => {
     const user = await usersRepo.updateProfile(userId, input);
-    if (!user) throw new NotFoundError("User not found", "USER_NOT_FOUND");
+    if (!user) throw new NotFoundError("User not found", ErrorCode.USER_NOT_FOUND);
     return toPublicUser(user);
-  }
+  };
 
   /**
    * Có mật khẩu: bắt nhập đúng mật khẩu cũ. Chưa có (user Google): đặt mật khẩu lần đầu.
    * Xong thì đăng xuất mọi thiết bị khác (phòng trường hợp mật khẩu cũ đã lộ).
    */
-  async changePassword(userId: string, currentSessionId: string, input: ChangePasswordInput) {
+  changePassword = async (userId: string, currentSessionId: string, input: ChangePasswordInput) => {
     const user = await this.getUser(userId);
     // Đăng nhập bằng mật khẩu cần email -> user chỉ có SĐT/Zalo đặt mật khẩu cũng vô dụng.
     if (!user.email) {
-      throw new BadRequestError("Add an email before setting a password", "EMAIL_REQUIRED");
+      throw new BadRequestError("Add an email before setting a password", ErrorCode.EMAIL_REQUIRED);
     }
     if (user.password_hash) {
       const ok =
         input.currentPassword && (await verifyPassword(input.currentPassword, user.password_hash));
-      if (!ok) throw new UnauthorizedError("Current password is incorrect", "WRONG_PASSWORD");
+      if (!ok) throw new UnauthorizedError("Current password is incorrect", ErrorCode.WRONG_PASSWORD);
     }
     const hash = await hashPassword(input.newPassword);
     await withTransaction(async (tx) => {
       await usersRepo.updatePassword(userId, hash, tx);
       await sessionsRepo.revokeAllForUser(userId, currentSessionId, tx);
     });
-  }
+  };
 
   /** Xoá tài khoản. Có mật khẩu thì bắt nhập lại: ai cầm được access token cũng không xoá được. */
-  async deleteAccount(userId: string, input: DeleteAccountInput) {
+  deleteAccount = async (userId: string, input: DeleteAccountInput) => {
     const user = await this.getUser(userId);
     if (user.password_hash) {
       const ok = input.password && (await verifyPassword(input.password, user.password_hash));
-      if (!ok) throw new UnauthorizedError("Password is incorrect", "WRONG_PASSWORD");
+      if (!ok) throw new UnauthorizedError("Password is incorrect", ErrorCode.WRONG_PASSWORD);
     }
     await usersRepo.delete(userId);
-  }
+  };
 
   // ---------- Liên kết Google/Zalo khi đang đăng nhập ----------
 
-  async linkProvider(userId: string, providerName: string, body: unknown) {
+  linkProvider = async (userId: string, providerName: string, body: unknown) => {
     const profile = await findProvider(this.deps.providers, providerName).authenticate(body);
     const owner = await identitiesRepo.find(profile.provider, profile.providerUserId);
     if (owner?.user_id === userId) return this.getProfile(userId); // đã liên kết rồi
     if (owner) {
-      throw new ConflictError("This account is linked to another user", "IDENTITY_IN_USE");
+      throw new ConflictError("This account is linked to another user", ErrorCode.IDENTITY_IN_USE);
     }
     try {
       await identitiesRepo.create({
@@ -1746,81 +2153,87 @@ export class MeService {
       const raced = await identitiesRepo.find(profile.provider, profile.providerUserId);
       if (raced?.user_id === userId) return this.getProfile(userId); // request song song vừa liên kết
       if (raced) {
-        throw new ConflictError("This account is linked to another user", "IDENTITY_IN_USE");
+        throw new ConflictError("This account is linked to another user", ErrorCode.IDENTITY_IN_USE);
       }
       // UNIQUE (user_id, provider): user đã liên kết 1 tài khoản khác cùng provider.
       throw new ConflictError(
         `Already linked another ${profile.provider} account`,
-        "PROVIDER_ALREADY_LINKED",
+        ErrorCode.PROVIDER_ALREADY_LINKED,
       );
     }
     return this.getProfile(userId);
-  }
+  };
 
   /** Không cho huỷ cách đăng nhập cuối cùng, kẻo user không vào được tài khoản nữa. */
-  async unlinkProvider(userId: string, provider: ProviderName) {
+  unlinkProvider = async (userId: string, provider: ProviderName) => {
     await withTransaction(async (tx) => {
       // FOR UPDATE: 2 request huỷ liên kết song song không cùng lọt qua được bước đếm.
       const { rows } = await tx.query<UserRow>("SELECT * FROM users WHERE id = $1 FOR UPDATE", [
         userId,
       ]);
       const user = rows[0];
-      if (!user) throw new NotFoundError("User not found", "USER_NOT_FOUND");
+      if (!user) throw new NotFoundError("User not found", ErrorCode.USER_NOT_FOUND);
       const identities = await identitiesRepo.listForUser(userId, tx);
       if (!identities.some((i) => i.provider === provider)) {
-        throw new NotFoundError(`No linked ${provider} account`, "IDENTITY_NOT_FOUND");
+        throw new NotFoundError(`No linked ${provider} account`, ErrorCode.IDENTITY_NOT_FOUND);
       }
       if (loginMethodCount(user, identities) <= 1) {
-        throw new BadRequestError("Cannot remove your only sign-in method", "LAST_LOGIN_METHOD");
+        throw new BadRequestError(
+          "Cannot remove your only sign-in method",
+          ErrorCode.LAST_LOGIN_METHOD,
+        );
       }
       await identitiesRepo.delete(userId, provider, tx);
     });
-  }
+  };
 
   // ---------- SĐT ----------
 
   /** Gửi OTP để gắn SĐT vào tài khoản đang đăng nhập (thêm mới hoặc đổi số). */
-  async requestPhoneLink(userId: string, phone: string) {
+  requestPhoneLink = async (userId: string, phone: string) => {
     const owner = await usersRepo.findByPhone(phone);
     // Kiểm tra trước khi gửi: khỏi tốn 1 tin ZNS cho SĐT chắc chắn không gắn được.
     if (owner?.id === userId)
-      throw new BadRequestError("Phone already linked", "PHONE_ALREADY_LINKED");
-    if (owner) throw new ConflictError("Phone is used by another account", "PHONE_IN_USE");
-    return this.deps.otp.send(phone, "link");
-  }
+      throw new BadRequestError("Phone already linked", ErrorCode.PHONE_ALREADY_LINKED);
+    if (owner) throw new ConflictError("Phone is used by another account", ErrorCode.PHONE_IN_USE);
+    return this.deps.otp.send(phone, OtpPurpose.LINK);
+  };
 
-  async verifyPhoneLink(userId: string, phone: string, code: string) {
-    // purpose "link": mã OTP đăng nhập không dùng để gắn SĐT được và ngược lại.
-    await this.deps.otp.verify(phone, "link", code);
+  verifyPhoneLink = async (userId: string, phone: string, code: string) => {
+    // purpose LINK: mã OTP đăng nhập không dùng để gắn SĐT được và ngược lại.
+    await this.deps.otp.verify(phone, OtpPurpose.LINK, code);
     try {
       await usersRepo.setPhone(userId, phone);
     } catch (err) {
       if (isUniqueViolation(err))
-        throw new ConflictError("Phone is used by another account", "PHONE_IN_USE");
+        throw new ConflictError("Phone is used by another account", ErrorCode.PHONE_IN_USE);
       throw err;
     }
     return this.getProfile(userId);
-  }
+  };
 
-  async removePhone(userId: string) {
+  removePhone = async (userId: string) => {
     await withTransaction(async (tx) => {
       const { rows } = await tx.query<UserRow>("SELECT * FROM users WHERE id = $1 FOR UPDATE", [
         userId,
       ]);
       const user = rows[0];
-      if (!user) throw new NotFoundError("User not found", "USER_NOT_FOUND");
-      if (!user.phone) throw new NotFoundError("No phone linked", "PHONE_NOT_FOUND");
+      if (!user) throw new NotFoundError("User not found", ErrorCode.USER_NOT_FOUND);
+      if (!user.phone) throw new NotFoundError("No phone linked", ErrorCode.PHONE_NOT_FOUND);
       if (loginMethodCount(user, await identitiesRepo.listForUser(userId, tx)) <= 1) {
-        throw new BadRequestError("Cannot remove your only sign-in method", "LAST_LOGIN_METHOD");
+        throw new BadRequestError(
+          "Cannot remove your only sign-in method",
+          ErrorCode.LAST_LOGIN_METHOD,
+        );
       }
       await usersRepo.setPhone(userId, null, tx);
     });
-  }
+  };
 
   // ---------- Thiết bị ----------
 
   /** Danh sách thiết bị đang đăng nhập. `current: true` = thiết bị đang gọi API. */
-  async listSessions(userId: string, currentSessionId: string) {
+  listSessions = async (userId: string, currentSessionId: string) => {
     const rows = await sessionsRepo.listActive(userId);
     return rows.map((s) => ({
       id: s.id,
@@ -1830,17 +2243,17 @@ export class MeService {
       lastUsedAt: s.last_used_at,
       current: s.id === currentSessionId,
     }));
-  }
+  };
 
-  async revokeSession(userId: string, sessionId: string) {
+  revokeSession = async (userId: string, sessionId: string) => {
     if (!(await sessionsRepo.revoke(sessionId, userId))) {
-      throw new NotFoundError("Session not found", "SESSION_NOT_FOUND");
+      throw new NotFoundError("Session not found", ErrorCode.SESSION_NOT_FOUND);
     }
-  }
+  };
 
-  async revokeOtherSessions(userId: string, currentSessionId: string) {
-    return { revoked: await sessionsRepo.revokeAllForUser(userId, currentSessionId) };
-  }
+  revokeOtherSessions = async (userId: string, currentSessionId: string) => ({
+    revoked: await sessionsRepo.revokeAllForUser(userId, currentSessionId),
+  });
 }
 ```
 
@@ -1852,13 +2265,14 @@ import { z } from "zod";
 import { currentAuth, requireAuth } from "@/middleware/auth";
 import { authRateLimit } from "@/middleware/rate-limit";
 import { phoneOtpSchema, phoneVerifySchema } from "@/modules/auth/auth.schema";
+import { ProviderName } from "@/modules/auth/providers/identity-provider";
 import { changePasswordSchema, deleteAccountSchema, updateProfileSchema } from "./me.schema";
 import type { MeService } from "./me.service";
 
 const idParam = z.object({ id: z.uuid() });
-const providerParam = z.object({ provider: z.enum(["google", "zalo"]) });
+const providerParam = z.object({ provider: z.enum(ProviderName) });
 
-export function meRouter(service: MeService, opts: { rateLimitMax: number }) {
+export const meRouter = (service: MeService, opts: { rateLimitMax: number }) => {
   const r = Router();
   r.use(requireAuth); // mọi route /me đều cần đăng nhập
   // Gửi OTP tốn tiền: 1 tài khoản đổi liên tục nhiều SĐT thì giới hạn theo SĐT không chặn được.
@@ -1927,7 +2341,7 @@ export function meRouter(service: MeService, opts: { rateLimitMax: number }) {
   });
 
   return r;
-}
+};
 ```
 
 **`src/app.ts`**
@@ -1936,7 +2350,7 @@ export function meRouter(service: MeService, opts: { rateLimitMax: number }) {
 import cors from "cors";
 import express from "express";
 import helmet from "helmet";
-import { env } from "./config/env";
+import { env, OtpSenderKind } from "./config/env";
 import { type Mailer, SmtpMailer } from "./lib/mailer";
 import { errorHandler, notFoundHandler } from "./middleware/error-handler";
 import { adminRouter } from "./modules/admin/admin.routes";
@@ -1961,14 +2375,14 @@ export interface AppDeps {
 }
 
 /** Provider nào có cấu hình trong env thì bật. */
-function defaultProviders(): IdentityProvider[] {
+const defaultProviders = (): IdentityProvider[] => {
   const list: IdentityProvider[] = [];
   if (env.GOOGLE_CLIENT_IDS.length > 0) list.push(new GoogleProvider(env.GOOGLE_CLIENT_IDS));
   return list;
-}
+};
 
-function defaultOtpSender(): OtpSender {
-  if (env.OTP_SENDER === "console") return new ConsoleOtpSender();
+const defaultOtpSender = (): OtpSender => {
+  if (env.OTP_SENDER === OtpSenderKind.CONSOLE) return new ConsoleOtpSender();
   // env.ts đã bắt buộc các biến này khi OTP_SENDER=zns.
   const tokens = new ZaloOaTokenStore({
     appId: env.ZALO_APP_ID ?? "",
@@ -1979,9 +2393,9 @@ function defaultOtpSender(): OtpSender {
     templateId: env.ZNS_OTP_TEMPLATE_ID ?? "",
     otpParam: env.ZNS_OTP_PARAM,
   });
-}
+};
 
-export function createApp(overrides: Partial<AppDeps> = {}) {
+export const createApp = (overrides: Partial<AppDeps> = {}) => {
   const deps: AppDeps = {
     mailer: overrides.mailer ?? new SmtpMailer(),
     authRateLimitMax: overrides.authRateLimitMax ?? env.AUTH_RATE_LIMIT_MAX,
@@ -2012,7 +2426,7 @@ export function createApp(overrides: Partial<AppDeps> = {}) {
   app.use(notFoundHandler);
   app.use(errorHandler);
   return app;
-}
+};
 ```
 
 <details><summary><code>tests/helpers.ts</code></summary>
@@ -2021,30 +2435,31 @@ export function createApp(overrides: Partial<AppDeps> = {}) {
 import request from "supertest";
 import { type AppDeps, createApp } from "@/app";
 import { pool } from "@/db/pool";
-import { UnauthorizedError } from "@/errors";
+import { ErrorCode, UnauthorizedError } from "@/errors";
 import type { Mailer, MailMessage } from "@/lib/mailer";
-import type {
-  ExternalProfile,
-  IdentityProvider,
+import {
+  type ExternalProfile,
+  type IdentityProvider,
   ProviderName,
 } from "@/modules/auth/providers/identity-provider";
 import type { OtpSender } from "@/modules/otp/otp-sender";
+import { Role } from "@/modules/users/users.repo";
 
 type App = ReturnType<typeof createApp>;
 
 /** Mailer giả: lưu thư vào mảng thay vì gửi. */
 export class FakeMailer implements Mailer {
   readonly sent: MailMessage[] = [];
-  async send(msg: MailMessage) {
+  send = async (msg: MailMessage) => {
     this.sent.push(msg);
-  }
+  };
   /** Lấy token trong link của thư gần nhất gửi tới `to`. */
-  lastToken(to: string): string {
+  lastToken = (to: string): string => {
     const msg = this.sent.filter((m) => m.to === to).at(-1);
     const token = msg?.text.match(/token=([\w-]+)/)?.[1];
     if (!token) throw new Error(`no token mailed to ${to}`);
     return token;
-  }
+  };
 }
 
 /**
@@ -2054,44 +2469,44 @@ export class FakeMailer implements Mailer {
 export class FakeProvider implements IdentityProvider {
   readonly profiles = new Map<string, Omit<ExternalProfile, "provider">>();
   constructor(readonly name: ProviderName) {}
-  async authenticate(body: unknown): Promise<ExternalProfile> {
+  authenticate = async (body: unknown): Promise<ExternalProfile> => {
     const key = (body as { idToken?: string })?.idToken ?? "";
     const p = this.profiles.get(key);
-    if (!p) throw new UnauthorizedError("Invalid token", "INVALID_PROVIDER_TOKEN");
+    if (!p) throw new UnauthorizedError("Invalid token", ErrorCode.INVALID_PROVIDER_TOKEN);
     return { provider: this.name, ...p };
-  }
+  };
 }
 
 /** OTP sender giả: lưu mã đã "gửi". `fail = true` để giả lập ZNS lỗi. */
 export class FakeOtpSender implements OtpSender {
   readonly sent: { phone: string; code: string }[] = [];
   fail = false;
-  async send(phone: string, code: string) {
+  send = async (phone: string, code: string) => {
     if (this.fail) throw new Error("ZNS down");
     this.sent.push({ phone, code });
-  }
-  lastCode(phone: string): string {
+  };
+  lastCode = (phone: string): string => {
     const code = this.sent.filter((m) => m.phone === phone).at(-1)?.code;
     if (!code) throw new Error(`no OTP sent to ${phone}`);
     return code;
-  }
+  };
 }
 
-export function testApp(overrides: Partial<AppDeps> = {}) {
+export const testApp = (overrides: Partial<AppDeps> = {}) => {
   const mailer = new FakeMailer();
-  const google = new FakeProvider("google");
+  const google = new FakeProvider(ProviderName.GOOGLE);
   const otp = new FakeOtpSender();
   const app = createApp({ mailer, providers: [google], otpSender: otp, ...overrides });
   return { app, mailer, google, otp };
-}
+};
 
 /** Xoá sạch dữ liệu giữa các test. CASCADE xoá luôn bảng con. */
-export async function resetDb() {
+export const resetDb = async () => {
   await pool.query("TRUNCATE users, otp_codes, zalo_oa_tokens CASCADE");
-}
+};
 
 let seq = 0;
-export async function registerUser(app: App, overrides: Record<string, string> = {}) {
+export const registerUser = async (app: App, overrides: Record<string, string> = {}) => {
   seq += 1;
   const body = {
     email: `user${seq}@example.com`,
@@ -2107,16 +2522,16 @@ export async function registerUser(app: App, overrides: Record<string, string> =
     tokens: res.body.tokens,
     bearer: `Bearer ${res.body.tokens.accessToken}`,
   };
-}
+};
 
 /** Cấp quyền admin trực tiếp trong DB rồi refresh để access token mang role mới. */
-export async function makeAdmin(app: App, u: Awaited<ReturnType<typeof registerUser>>) {
-  await pool.query("UPDATE users SET role = 'admin' WHERE id = $1", [u.user.id]);
+export const makeAdmin = async (app: App, u: Awaited<ReturnType<typeof registerUser>>) => {
+  await pool.query("UPDATE users SET role = $2 WHERE id = $1", [u.user.id, Role.ADMIN]);
   const res = await request(app)
     .post("/api/auth/refresh")
     .send({ refreshToken: u.tokens.refreshToken });
   return `Bearer ${res.body.tokens.accessToken}`;
-}
+};
 ```
 
 </details>
@@ -2128,6 +2543,7 @@ import request from "supertest";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { migrate } from "@/db/migrate";
 import { pool } from "@/db/pool";
+import { ErrorCode } from "@/errors";
 import { normalizeVnPhone } from "@/lib/phone";
 import { registerUser, resetDb, testApp } from "./helpers";
 
@@ -2197,7 +2613,7 @@ describe("đăng nhập bằng SĐT", () => {
     expect((await verifyOtp(code)).status).toBe(200);
     const again = await verifyOtp(code);
     expect(again.status).toBe(400);
-    expect(again.body.error.code).toBe("OTP_INVALID");
+    expect(again.body.error.code).toBe(ErrorCode.OTP_INVALID);
   });
 
   it("sai 5 lần -> mã đúng cũng bị khoá", async () => {
@@ -2219,7 +2635,7 @@ describe("đăng nhập bằng SĐT", () => {
     const oldCode = otp.lastCode(PHONE);
     const tooSoon = await sendOtp();
     expect(tooSoon.status).toBe(429);
-    expect(tooSoon.body.error.code).toBe("OTP_COOLDOWN");
+    expect(tooSoon.body.error.code).toBe(ErrorCode.OTP_COOLDOWN);
     await skipCooldown();
     await sendOtp();
     const newCode = otp.lastCode(PHONE);
@@ -2234,7 +2650,7 @@ describe("đăng nhập bằng SĐT", () => {
     }
     const res = await sendOtp();
     expect(res.status).toBe(429);
-    expect(res.body.error.code).toBe("OTP_LIMIT");
+    expect(res.body.error.code).toBe(ErrorCode.OTP_LIMIT);
   });
 
   it("2 request song song cùng SĐT -> chỉ 1 cái qua, chỉ gửi 1 tin", async () => {
@@ -2247,7 +2663,7 @@ describe("đăng nhập bằng SĐT", () => {
     otp.fail = true;
     const res = await sendOtp();
     expect(res.status).toBe(503);
-    expect(res.body.error.code).toBe("OTP_SEND_FAILED");
+    expect(res.body.error.code).toBe(ErrorCode.OTP_SEND_FAILED);
     otp.fail = false;
     expect((await sendOtp()).status).toBe(200);
   });
@@ -2310,7 +2726,7 @@ describe("gắn SĐT vào tài khoản", () => {
     }
     const res = await sendLink("0912000004");
     expect(res.status).toBe(429);
-    expect(res.body.error.code).toBe("TOO_MANY_REQUESTS");
+    expect(res.body.error.code).toBe(ErrorCode.TOO_MANY_REQUESTS);
   });
 
   it("gỡ SĐT: là cách duy nhất -> 400; có email+mật khẩu -> 204", async () => {
@@ -2319,7 +2735,7 @@ describe("gắn SĐT vào tài khoản", () => {
     const blocked = await request(app)
       .delete("/api/me/phone")
       .set("Authorization", `Bearer ${phoneUser.body.tokens.accessToken}`);
-    expect(blocked.body.error.code).toBe("LAST_LOGIN_METHOD");
+    expect(blocked.body.error.code).toBe(ErrorCode.LAST_LOGIN_METHOD);
 
     const u = await registerUser(app);
     await request(app)
@@ -2341,7 +2757,7 @@ describe("gắn SĐT vào tài khoản", () => {
       .put("/api/me/password")
       .set("Authorization", `Bearer ${res.body.tokens.accessToken}`)
       .send({ newPassword: "secret-123" });
-    expect(set.body.error.code).toBe("EMAIL_REQUIRED");
+    expect(set.body.error.code).toBe(ErrorCode.EMAIL_REQUIRED);
   });
 });
 ```
@@ -2367,7 +2783,7 @@ const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200
 const config = { appId: "app-1", appSecret: "secret-1", initialRefreshToken: "rt-0" };
 
 /** fetch giả: OA token trả rt-1, rt-2...; ZNS trả lần lượt theo `znsReplies`. */
-function mockZalo(znsReplies: number[] = [0]) {
+const mockZalo = (znsReplies: number[] = [0]) => {
   let n = 0;
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (url) => {
     if (String(url).startsWith("https://oauth.zaloapp.com")) {
@@ -2376,7 +2792,7 @@ function mockZalo(znsReplies: number[] = [0]) {
     }
     return json({ error: znsReplies.shift() ?? 0, message: "x" });
   });
-}
+};
 
 describe("ZaloOaTokenStore", () => {
   it("lần đầu dùng refresh token trong env, lưu token mới vào DB", async () => {
