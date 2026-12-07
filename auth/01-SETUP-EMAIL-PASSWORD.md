@@ -1229,7 +1229,7 @@ reset(token, newPassword) → transaction:
 | `SMTP_PORT`              | `1025`                         | Prod thường là `587` (STARTTLS) hoặc `465` (SSL)                 |
 | `SMTP_SECURE`            | `false`                        | `true` khi dùng cổng 465                                         |
 | `SMTP_USER`, `SMTP_PASS` | trống                          | Trống thì không gửi thông tin đăng nhập SMTP (Mailpit không cần) |
-| `MAIL_FROM`              | `Aihay <no-reply@aihay.local>` |                                                                  |
+| `MAIL_FROM`              | `Rian <no-reply@rian.tech>`    |                                                                  |
 
 **Cạm bẫy với env dạng boolean:** `z.coerce.boolean()` biến chuỗi `"false"` thành `true`, vì chuỗi khác rỗng nào cũng là truthy. Khai báo helper `bool` đầu `env.ts`: chỉ nhận đúng `"true"`/`"false"` (`z.enum`) rồi transform thành boolean. `SMTP_SECURE` dùng `bool`, mặc định `false`. `SMTP_USER`, `SMTP_PASS` là chuỗi không bắt buộc.
 
@@ -1556,7 +1556,7 @@ Router (không có service, gọi thẳng `usersRepo`):
 **Tạo admin đầu tiên:** chưa có admin nào để cấp quyền, nên làm bằng tay trong DB:
 
 ```bash
-docker compose exec db psql -U app -d auth -c "UPDATE users SET role='admin' WHERE email='ban@aihay.vn';"
+docker compose exec db psql -U app -d auth -c "UPDATE users SET role='admin' WHERE email='ban@rian.tech';"
 ```
 
 Sau đó người đó gọi `/auth/refresh` (hoặc đăng nhập lại) để access token mang `role: admin`.
@@ -3888,7 +3888,7 @@ SMTP_PORT=1025
 SMTP_SECURE=false
 SMTP_USER=
 SMTP_PASS=
-MAIL_FROM="Aihay <no-reply@aihay.local>"
+MAIL_FROM="Rian <no-reply@rian.tech>"
 ```
 
 <a id="p2-b5-env"></a>
@@ -3920,7 +3920,7 @@ const schema = z.object({
   SMTP_SECURE: bool.default(false), // true khi dùng cổng 465
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
-  MAIL_FROM: z.string().default("Aihay <no-reply@aihay.local>"),
+  MAIL_FROM: z.string().default("Rian <no-reply@rian.tech>"),
 });
 
 const parsed = schema.safeParse(process.env);
@@ -4867,7 +4867,7 @@ SMTP_PORT=1025
 SMTP_SECURE=false
 SMTP_USER=
 SMTP_PASS=
-MAIL_FROM="Aihay <no-reply@aihay.local>"
+MAIL_FROM="Rian <no-reply@rian.tech>"
 ```
 
 <a id="p2-b6-env"></a>
@@ -4901,7 +4901,7 @@ const schema = z.object({
   SMTP_SECURE: bool.default(false), // true khi dùng cổng 465
   SMTP_USER: z.string().optional(),
   SMTP_PASS: z.string().optional(),
-  MAIL_FROM: z.string().default("Aihay <no-reply@aihay.local>"),
+  MAIL_FROM: z.string().default("Rian <no-reply@rian.tech>"),
 });
 
 const parsed = schema.safeParse(process.env);

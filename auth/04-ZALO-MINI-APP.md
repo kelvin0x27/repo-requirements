@@ -332,7 +332,7 @@ SMTP_PORT=1025
 SMTP_SECURE=false
 SMTP_USER=
 SMTP_PASS=
-MAIL_FROM="Aihay <no-reply@aihay.local>"
+MAIL_FROM="Rian <no-reply@rian.tech>"
 # Phase 2. Client ID OAuth của Google (Web, Android, iOS...), cách nhau bằng dấu phẩy. Bỏ trống = tắt login Google.
 GOOGLE_CLIENT_IDS=
 # Phase 3. Mã OTP lưu dạng HMAC với khoá này (khác JWT_SECRET).
@@ -388,7 +388,7 @@ const schema = z
     SMTP_SECURE: bool.default(false), // true khi dùng cổng 465
     SMTP_USER: z.string().optional(),
     SMTP_PASS: z.string().optional(),
-    MAIL_FROM: z.string().default("Aihay <no-reply@aihay.local>"),
+    MAIL_FROM: z.string().default("Rian <no-reply@rian.tech>"),
     GOOGLE_CLIENT_IDS: csv,
     OTP_SECRET: z.string().min(32, "OTP_SECRET phải dài ít nhất 32 ký tự"),
     OTP_SENDER: z.enum(["console", "zns"]).default("console"),

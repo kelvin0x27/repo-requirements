@@ -705,9 +705,9 @@ AUTH_RATE_LIMIT_MAX=10
 SMTP_HOST=smtp.gmail.com                       # hoặc SMTP của SES / Mailgun / Zoho...
 SMTP_PORT=465
 SMTP_SECURE=true
-SMTP_USER=no-reply@aihay.vn
+SMTP_USER=no-reply@rian.tech
 SMTP_PASS=<app password>
-MAIL_FROM="Aihay <no-reply@aihay.vn>"
+MAIL_FROM="Rian <no-reply@rian.tech>"
 
 # ---- Google (phase 2) ----
 GOOGLE_CLIENT_IDS=<web-client-id>.apps.googleusercontent.com
@@ -772,7 +772,7 @@ curl -X POST https://auth.example.com/api/auth/login \
 ```bash
 cd /opt/auth-server
 docker compose -f docker-compose.prod.yml exec db psql -U app auth \
-  -c "UPDATE users SET role='admin' WHERE email='ban@aihay.vn';"
+  -c "UPDATE users SET role='admin' WHERE email='ban@rian.tech';"
 ```
 
 ### Vận hành hằng ngày
