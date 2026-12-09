@@ -673,10 +673,11 @@ register: zod kiểm tra body → hashPassword(password) → INSERT users → st
 login:    zod kiểm tra body → SELECT user theo email → verifyPassword → startSession(user)
 
 startSession(user):
-  secret = 32 byte ngẫu nhiên
-  INSERT sessions (user_id, token_hash = sha256(secret), user_agent, ip, expires_at = bây giờ + 30 ngày)
-  accessToken  = JWT { sub: userId, sid: sessionId, role }, ký HS256, sống 15 phút
-  refreshToken = "<sessionId>.<secret>"
+  secret_1 = 32 byte ngẫu nhiên (43 ký tự base64url)
+  INSERT sessions (user_id, token_hash = sha256(secret_1), user_agent, ip, expires_at = bây giờ + 30 ngày)
+    → DB sinh mã phiên S1 (UUID)
+  AT1 (accessToken)  = JWT { sub: userId, sid: S1, role }, ký HS256, sống 15 phút
+  RT1 (refreshToken) = "S1.secret_1"  (gồm <sessionId>.<secret>)
 ```
 
 **Luồng `GET /api/me`:**
@@ -1228,35 +1229,42 @@ curl localhost:3000/api/me -H "Authorization: Bearer <accessToken>"
 
 Access token hết hạn sau 15 phút → API trả `401 INVALID_TOKEN` → client gọi `POST /api/auth/refresh` với refresh token để lấy cặp token mới, không bắt người dùng đăng nhập lại.
 
-**Refresh xoay vòng (rotation) là gì?** Mỗi lần refresh, server cấp **secret mới** và ghi đè `token_hash` trong DB. Token cũ hết dùng được ngay. Nhờ đó phát hiện được token bị trộm:
+**Refresh xoay vòng (rotation) là gì?** Mỗi lần refresh, server sinh **secret mới** (`secret_1` → `secret_2` → `secret_3`), ghi đè cột `token_hash` trong DB (`sha256(secret_1)` → `sha256(secret_2)`) và trả cặp token mới. Refresh token cũ hết dùng được ngay. Nhờ đó phát hiện được token bị trộm:
 
 ```
-Đăng nhập:  phiên S, hash = h(A)          client giữ "S.A"
-Refresh 1:  gửi "S.A"  → khớp h(A) → đổi hash = h(B), trả "S.B"
-Refresh 2:  gửi "S.B"  → khớp h(B) → đổi hash = h(C), trả "S.C"
+Đăng nhập:  DB giữ phiên S1, token_hash = sha256(secret_1)
+            Client nhận AT1 (15p) + RT1 = "S1.secret_1" (30 ngày)
 
-Kẻ gian trộm được "S.B" và dùng SAU khi chủ đã refresh 2:
-            gửi "S.B"  → hash hiện tại là h(C), KHÔNG khớp
-            → phiên S còn sống mà token sai = token cũ bị dùng lại
-            → THU HỒI phiên S. Cả kẻ gian lẫn chủ đều bị đăng xuất, chủ đăng nhập lại.
+Refresh 1:  Client gửi RT1 ("S1.secret_1") → khớp sha256(secret_1)
+            → DB đổi token_hash = sha256(secret_2)
+            → Client nhận AT2 + RT2 = "S1.secret_2"   (RT1 chết ngay)
+
+Refresh 2:  Client gửi RT2 ("S1.secret_2") → khớp sha256(secret_2)
+            → DB đổi token_hash = sha256(secret_3)
+            → Client nhận AT3 + RT3 = "S1.secret_3"   (RT2 chết ngay)
+
+Kẻ gian trộm được RT2 ("S1.secret_2") và dùng SAU khi chủ đã refresh 2:
+            gửi "S1.secret_2" → token_hash hiện tại là sha256(secret_3), KHÔNG khớp
+            → phiên S1 còn sống mà hash sai = token cũ bị dùng lại
+            → THU HỒI phiên S1. Cả kẻ gian lẫn chủ đều bị đăng xuất, chủ đăng nhập lại.
 ```
 
-Kẻ gian refresh trước thì ngược lại: chủ gửi "S.B" bị lệch hash, phiên cũng bị thu hồi. Ai đi trước thì token bị lộ cũng chỉ sống tới lần refresh kế tiếp của người còn lại.
+Kẻ gian refresh trước thì ngược lại: chủ gửi `RT2 ("S1.secret_2")` bị lệch hash, phiên `S1` cũng bị thu hồi. Ai đi trước thì token bị lộ cũng chỉ sống tới lần refresh kế tiếp của người còn lại.
 
 **Luồng `POST /api/auth/refresh`:**
 
 ```
-refreshSession("S.secret")
+refreshSession("S1.secret_1")
   parseRefreshToken ── sai dạng ──→ 401 INVALID_REFRESH_TOKEN
         │
         ▼
-  sessionsRepo.rotate: UPDATE sessions SET token_hash = h(mới), last_used_at, expires_at = now()+30d
-                        WHERE id = S AND token_hash = h(secret) AND chưa thu hồi AND chưa hết hạn
+  sessionsRepo.rotate: UPDATE sessions SET token_hash = sha256(secret_2), last_used_at, expires_at = now()+30d
+                        WHERE id = S1 AND token_hash = sha256(secret_1) AND chưa thu hồi AND chưa hết hạn
                         RETURNING ..., role của user
         │
-        ├─ có dòng → ký access token mới (role MỚI NHẤT từ DB) → trả "S.mới"
-        └─ không có dòng → sessionsRepo.findById(S)
-               ├─ phiên còn sống → token cũ bị dùng lại → revoke(S) → 401 REFRESH_TOKEN_REUSED
+        ├─ có dòng → ký AT2 mới (role MỚI NHẤT từ DB) → trả AT2 + RT2 ("S1.secret_2")
+        └─ không có dòng → sessionsRepo.findById(S1)
+               ├─ phiên còn sống → token cũ bị dùng lại → revoke(S1) → 401 REFRESH_TOKEN_REUSED
                └─ không có / đã thu hồi / hết hạn → 401 INVALID_REFRESH_TOKEN
 ```
 
@@ -1286,12 +1294,12 @@ Các hàm mới chạy thẳng trên `pool`. Chỉ `revokeAllForUser` nhận th�
 
 **`findById(id)` → `SessionRow` hoặc `undefined`**
 
-- **Để làm gì:** lấy 1 phiên theo id (phần `S` trong refresh token `"S.secret"`). Dùng khi `rotate` thất bại (để biết token bị dùng lại hay chỉ là token hỏng) và khi logout (để so hash trước khi thu hồi).
+- **Để làm gì:** lấy 1 phiên theo id (phần `S1` trong refresh token `"S1.secret_1"`). Dùng khi `rotate` thất bại (để biết token bị dùng lại hay chỉ là token hỏng) và khi logout (để so hash trước khi thu hồi).
 - **Làm thế nào:** `SELECT * FROM sessions WHERE id = $1`, trả `rows[0]`.
 
 **`rotate({ id, oldHash, newHash, ip?, ttlDays })` → `SessionRow & { role: Role }` hoặc `undefined`**
 
-- **Để làm gì:** trái tim của `POST /auth/refresh`. Client gửi `"S.A"` → nếu `token_hash` của phiên `S` đúng bằng `h(A)` thì đổi thành `h(B)` (secret mới), đồng thời trả `role` hiện tại của user để ký access token mới. Không khớp → `undefined`.
+- **Để làm gì:** trái tim của `POST /auth/refresh`. Client gửi `RT1 ("S1.secret_1")` → nếu `token_hash` của phiên `S1` đúng bằng `sha256(secret_1)` thì đổi thành `sha256(secret_2)` (secret mới), đồng thời trả `role` hiện tại của user để ký `AT2` mới. Không khớp → `undefined`.
 - **Làm thế nào:** 1 câu `UPDATE ... FROM users` (join bảng `users` để lấy `role`):
 
   ```sql
@@ -1305,7 +1313,7 @@ Các hàm mới chạy thẳng trên `pool`. Chỉ `revokeAllForUser` nhận th�
   ```
 
   Tham số: `[id, oldHash, newHash, ip ?? null, ttlDays]`. `COALESCE($4, s.ip)`: không có ip mới thì giữ ip cũ. Trả `rows[0]`.
-- **Vì sao phải là 1 câu `UPDATE ... WHERE token_hash = cũ`, không `SELECT` rồi `UPDATE`:** đây là kiểu _compare-and-swap_ ("so rồi đổi" trong 1 bước). Nếu tách 2 câu, 2 request cùng gửi `"S.A"` chạy song song (_race condition_: 2 việc chạy chen nhau) sẽ cùng `SELECT` thấy khớp và cùng nhận token mới. Với 1 câu `UPDATE`, request thứ 2 thấy hash đã đổi → không có dòng nào.
+- **Vì sao phải là 1 câu `UPDATE ... WHERE token_hash = cũ`, không `SELECT` rồi `UPDATE`:** đây là kiểu _compare-and-swap_ ("so rồi đổi" trong 1 bước). Nếu tách 2 câu, 2 request cùng gửi `"S1.secret_1"` chạy song song (_race condition_: 2 việc chạy chen nhau) sẽ cùng `SELECT` thấy khớp và cùng nhận token mới. Với 1 câu `UPDATE`, request thứ 2 thấy hash đã đổi → không có dòng nào.
 - **Vì sao dời `expires_at` thêm 30 ngày mỗi lần refresh** (_sliding expiration_): ai mở app thường xuyên thì không bao giờ bị đăng xuất; 30 ngày không mở app thì phải đăng nhập lại.
 
 **`revoke(id, userId?)` → `boolean`**
@@ -1355,7 +1363,7 @@ Các hàm mới chạy thẳng trên `pool`. Chỉ `revokeAllForUser` nhận th�
 
 **`export const refreshSession = async (refreshToken, client)` → `Tokens`**
 
-- **Để làm gì:** client gửi `POST /api/auth/refresh { refreshToken: "S.A" }` khi access token hết hạn. Hàm này đổi `"S.A"` lấy cặp token mới `{ accessToken, refreshToken: "S.B", expiresIn }`. Token `"S.A"` chết ngay. Nếu ai đó gửi lại `"S.A"` sau này thì thu hồi cả phiên (xem sơ đồ đầu bước).
+- **Để làm gì:** client gửi `POST /api/auth/refresh { refreshToken: "S1.secret_1" }` khi `AT1` hết hạn. Hàm này đổi `RT1 ("S1.secret_1")` lấy cặp token mới `{ accessToken: AT2, refreshToken: "S1.secret_2", expiresIn }`. Token `RT1` chết ngay. Nếu ai đó gửi lại `"S1.secret_1"` sau này thì thu hồi cả phiên `S1` (xem sơ đồ đầu bước).
 - **Lỗi:** sai dạng / không có phiên / phiên đã thu hồi / hết hạn → `401 INVALID_REFRESH_TOKEN`; token cũ bị dùng lại → `401 REFRESH_TOKEN_REUSED`.
 - **Làm thế nào:**
   1. `const parsed = parseRefreshToken(refreshToken)`. Ra `null` → `throw invalidRefresh()`.
