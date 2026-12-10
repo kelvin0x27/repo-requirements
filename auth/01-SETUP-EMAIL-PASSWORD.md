@@ -39,6 +39,8 @@ mkdir -p auth-server/{src,tests,migrations} && cd auth-server && git init
 | `pnpm-workspace.yaml`                  | Cho phép `esbuild` chạy script cài đặt                         |
 | `tsconfig.json`, `tsconfig.build.json` | TS strict + alias `@/` → `src/`                                |
 | `biome.json`                           | Format + lint                                                  |
+| `.vscode/settings.json`                | VS Code tự format theo Biome khi lưu                           |
+| `.vscode/extensions.json`              | Gợi ý cài extension Biome cho cả team                          |
 | `vitest.config.mts`                    | Alias `@/`, env cho test, **tắt chạy song song giữa các file** |
 | `docker-compose.yml`                   | Postgres cổng **5435** + **Mailpit** (hộp thư giả cho dev)     |
 | `.gitignore`                           | Bỏ `node_modules`, `dist`, `.env`                              |
@@ -139,6 +141,36 @@ allowBuilds:
   "assist": { "actions": { "source": { "organizeImports": "on" } } }
 }
 ```
+
+**`.vscode/settings.json`** (VS Code format bằng Biome mỗi khi lưu file)
+
+```json
+{
+  "editor.defaultFormatter": "biomejs.biome",
+  "editor.formatOnSave": true,
+  "editor.codeActionsOnSave": {
+    "source.fixAll.biome": "explicit",
+    "source.organizeImports.biome": "explicit"
+  },
+  "[typescript]": { "editor.defaultFormatter": "biomejs.biome" },
+  "[json]": { "editor.defaultFormatter": "biomejs.biome" },
+  "[jsonc]": { "editor.defaultFormatter": "biomejs.biome" }
+}
+```
+
+**`.vscode/extensions.json`**
+
+```json
+{
+  "recommendations": ["biomejs.biome"]
+}
+```
+
+- Cài extension **Biome** (`biomejs.biome`). VS Code sẽ tự dùng bản `@biomejs/biome` trong `node_modules` (cài ở 0.3), nên cấu hình `biome.json` ở trên là nguồn duy nhất cho cả editor lẫn `pnpm check`.
+- `formatOnSave` format file; `source.fixAll.biome` sửa lỗi lint tự sửa được; `source.organizeImports.biome` sắp xếp import. Ba thứ này khớp với `pnpm check:fix`.
+- Không dùng Prettier / ESLint cho project này. Nếu máy bạn có sẵn extension Prettier thì `defaultFormatter` ở trên đã ép dùng Biome.
+- Sau khi tạo file, chạy **Developer: Reload Window** nếu lưu file chưa thấy format.
+- `.vscode/` **không** nằm trong `.gitignore` (ở dưới), commit luôn để cả team dùng chung.
 
 **`vitest.config.mts`**
 
@@ -246,7 +278,7 @@ Mở http://localhost:8025 để xem hộp thư Mailpit (từ bước 5 mới c�
 
 ### 0.5. Kiểm tra setup
 
-`pnpm check` phải in `Checked ... files`, không lỗi. `pnpm test` lúc này báo `No test files found`: vẫn đúng, vì chưa có test nào.
+`pnpm check` phải in `Checked ... files`, không lỗi. Mở 1 file `.ts`, sửa thụt lề lung tung rồi lưu: Biome phải tự format lại. Không tự format thì kiểm tra extension `biomejs.biome` đã bật chưa (`Ctrl+Shift+P` → `Biome: Show Output`). `pnpm test` lúc này báo `No test files found`: vẫn đúng, vì chưa có test nào.
 
 ---
 

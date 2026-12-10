@@ -1,0 +1,2794 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Demo v2: Shared Multi-Origin & Cross-Chart Impact · Interactive Flowchart</title>
+<style>
+  :root {
+    --bg: #f8fafc;
+    --bg-dot: #cbd5e1;
+    --surface: #ffffff;
+    --surface-2: #f1f5f9;
+    --surface-hover: #e2e8f0;
+    --fg: #0f172a;
+    --fg-muted: #475569;
+    --fg-subtle: #64748b;
+    --border: #e2e8f0;
+    --border-strong: #cbd5e1;
+    --accent: #2563eb;
+    --accent-soft: #eff6ff;
+    --accent-border: #93c5fd;
+
+    /* Chart signature colors */
+    --portal: #7c3aed;
+    --portal-soft: #f5f3ff;
+    --portal-border: #c4b5fd;
+
+    --impact: #ea580c;
+    --impact-soft: #fff7ed;
+    --impact-border: #fdba74;
+
+    --read: #0891b2;
+    --read-soft: #ecfeff;
+    --read-border: #67e8f9;
+
+    --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+    --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+    --shadow-lg: 0 12px 30px rgba(15, 23, 42, 0.14);
+
+    /* Semantic node colors */
+    --c-entry-bg: #eff6ff;
+    --c-entry-bd: #3b82f6;
+    --c-entry-fg: #1d4ed8;
+
+    --c-process-bg: #ffffff;
+    --c-process-bd: #94a3b8;
+    --c-process-fg: #0f172a;
+
+    --c-decision-bg: #fffbeb;
+    --c-decision-bd: #f59e0b;
+    --c-decision-fg: #b45309;
+
+    --c-db-bg: #ecfeff;
+    --c-db-bd: #06b6d4;
+    --c-db-fg: #0e7490;
+
+    --c-ext-bg: #eef2ff;
+    --c-ext-bd: #6366f1;
+    --c-ext-fg: #4338ca;
+
+    --c-ok-bg: #ecfdf5;
+    --c-ok-bd: #10b981;
+    --c-ok-fg: #047857;
+
+    --c-err-bg: #fff1f2;
+    --c-err-bd: #f43f5e;
+    --c-err-fg: #be123c;
+
+    --c-sec-bg: #f0f9ff;
+    --c-sec-bd: #0284c7;
+    --c-sec-fg: #0369a1;
+
+    --edge-default: #64748b;
+    --edge-yes: #10b981;
+    --edge-no: #f43f5e;
+    --edge-db: #0891b2;
+    --edge-async: #6366f1;
+    --edge-portal: #7c3aed;
+    --edge-impact: #ea580c;
+    --edge-read: #0891b2;
+
+    --group-bg: rgba(241, 245, 249, 0.65);
+    --group-bd: #cbd5e1;
+    --dock-in-bg: rgba(245, 243, 255, 0.58);
+    --dock-out-bg: rgba(255, 247, 237, 0.65);
+    --code-bg: #0f172a;
+    --code-fg: #e2e8f0;
+    --warn-bg: #fffbeb;
+    --warn-bd: #fcd34d;
+    --warn-fg: #92400e;
+
+    --radius: 10px;
+    --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+  }
+
+  [data-theme="dark"] {
+    --bg: #0b1120;
+    --bg-dot: #1e293b;
+    --surface: #111827;
+    --surface-2: #1e293b;
+    --surface-hover: #334155;
+    --fg: #f1f5f9;
+    --fg-muted: #cbd5e1;
+    --fg-subtle: #94a3b8;
+    --border: #1e293b;
+    --border-strong: #334155;
+    --accent: #3b82f6;
+    --accent-soft: rgba(59, 130, 246, 0.16);
+    --accent-border: #3b82f6;
+
+    --portal: #a78bfa;
+    --portal-soft: rgba(139, 92, 246, 0.18);
+    --portal-border: #8b5cf6;
+
+    --impact: #fb923c;
+    --impact-soft: rgba(234, 88, 12, 0.16);
+    --impact-border: #f97316;
+
+    --read: #22d3ee;
+    --read-soft: rgba(8, 145, 178, 0.16);
+    --read-border: #06b6d4;
+
+    --c-entry-bg: #172554;
+    --c-entry-bd: #3b82f6;
+    --c-entry-fg: #93c5fd;
+    --c-process-bg: #111827;
+    --c-process-bd: #475569;
+    --c-process-fg: #f1f5f9;
+    --c-decision-bg: #291c07;
+    --c-decision-bd: #f59e0b;
+    --c-decision-fg: #fcd34d;
+    --c-db-bg: #082f49;
+    --c-db-bd: #06b6d4;
+    --c-db-fg: #67e8f9;
+    --c-ext-bg: #1e1b4b;
+    --c-ext-bd: #818cf8;
+    --c-ext-fg: #c7d2fe;
+    --c-ok-bg: #052e16;
+    --c-ok-bd: #10b981;
+    --c-ok-fg: #6ee7b7;
+    --c-err-bg: #3b0a18;
+    --c-err-bd: #f43f5e;
+    --c-err-fg: #fda4af;
+    --c-sec-bg: #0c263b;
+    --c-sec-bd: #38bdf8;
+    --c-sec-fg: #7dd3fc;
+
+    --edge-portal: #a78bfa;
+    --edge-impact: #fb923c;
+    --edge-read: #22d3ee;
+    --group-bg: rgba(30, 41, 59, 0.45);
+    --group-bd: #334155;
+    --dock-in-bg: rgba(139, 92, 246, 0.10);
+    --dock-out-bg: rgba(234, 88, 12, 0.10);
+    --code-bg: #020617;
+    --warn-bg: rgba(245, 158, 11, 0.12);
+    --warn-bd: rgba(245, 158, 11, 0.4);
+    --warn-fg: #fcd34d;
+  }
+
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0; height: 100%; overflow: hidden;
+    background: var(--bg); color: var(--fg);
+    font-family: var(--font-sans); font-size: 14px; line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .app { display: flex; flex-direction: column; height: 100vh; height: 100dvh; width: 100vw; }
+
+  /* Header */
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 9px 16px; background: var(--surface); border-bottom: 1px solid var(--border);
+    flex-shrink: 0; z-index: 30;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .brand > div:last-child { min-width: 0; flex: 1; }
+  .brand-mark {
+    min-width: 32px; height: 32px; padding: 0 7px; border-radius: 9px;
+    background: linear-gradient(135deg, var(--accent), var(--portal));
+    color: #fff; font-family: var(--font-mono); font-weight: 800; font-size: 12px;
+    display: grid; place-items: center; flex-shrink: 0;
+  }
+  .brand-title { font-size: 14.5px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .brand-sub { font-size: 11.5px; color: var(--fg-subtle); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .topbar-right { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+
+  /* 2-Mode Switch */
+  .mode-switch {
+    display: inline-flex; align-items: center; background: var(--surface-2);
+    border: 1px solid var(--border-strong); border-radius: 9px; padding: 3px; gap: 2px;
+  }
+  .mode-btn {
+    border: none; background: transparent; color: var(--fg-muted);
+    padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 600;
+    cursor: pointer; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+    transition: background 0.14s, color 0.14s, box-shadow 0.14s;
+  }
+  .mode-btn:hover { color: var(--fg); }
+  .mode-btn.active.mode-detail { background: var(--surface); color: var(--accent); box-shadow: var(--shadow-sm); }
+  .mode-btn.active.mode-subchart { background: var(--portal); color: #fff; box-shadow: 0 2px 8px rgba(124, 58, 237, 0.35); }
+  .mode-kbd { font-family: var(--font-mono); font-size: 10px; padding: 0 4px; border-radius: 3px; background: rgba(255,255,255,0.22); }
+
+  /* Buttons */
+  .btn {
+    border: 1px solid var(--border-strong); background: var(--surface); color: var(--fg);
+    border-radius: 7px; padding: 5px 10px; font-size: 12px; font-weight: 500; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+    transition: background 0.12s, border-color 0.12s, transform 0.08s;
+  }
+  .btn:hover { background: var(--surface-2); border-color: var(--fg-subtle); }
+  .btn:active { transform: translateY(1px); }
+  .btn-icon { padding: 5px 8px; font-family: var(--font-mono); }
+  .btn-portal { background: var(--portal-soft); border-color: var(--portal-border); color: var(--portal); font-weight: 600; }
+  .btn-portal:hover { background: var(--portal); color: #fff; border-color: var(--portal); }
+  .btn-impact { background: var(--impact-soft); border-color: var(--impact-border); color: var(--impact); font-weight: 600; }
+  .btn-impact:hover { background: var(--impact); color: #fff; border-color: var(--impact); }
+  .btn-pinned { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); font-weight: 600; }
+
+  /* Search */
+  .search-wrap { position: relative; width: 205px; }
+  .search-input {
+    width: 100%; padding: 6px 26px 6px 10px; border-radius: 8px;
+    border: 1px solid var(--border-strong); background: var(--bg); color: var(--fg);
+    font-size: 12.2px; outline: none;
+  }
+  .search-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .search-kbd {
+    position: absolute; right: 7px; top: 50%; transform: translateY(-50%);
+    font-family: var(--font-mono); font-size: 11px; color: var(--fg-subtle);
+    background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; padding: 0 5px; pointer-events: none;
+  }
+  .search-results {
+    position: absolute; top: calc(100% + 6px); right: 0; width: 340px; max-height: 360px; overflow-y: auto;
+    background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px;
+    box-shadow: var(--shadow-lg); display: none; z-index: 60; padding: 4px;
+  }
+  .search-results.open { display: block; }
+  .search-item {
+    display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border-radius: 6px;
+    cursor: pointer; border: none; background: transparent; width: 100%; text-align: left; color: var(--fg);
+  }
+  .search-item:hover { background: var(--accent-soft); }
+  .search-item-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-weight: 600; font-size: 12.5px; }
+  .search-item-tab { font-size: 10.5px; font-weight: 700; color: var(--portal); background: var(--portal-soft); padding: 1px 6px; border-radius: 99px; }
+  .search-item-sub { font-size: 11px; color: var(--fg-subtle); font-family: var(--font-mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  /* Subbar (Tabs + Meta toggle) */
+  .subbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 6px 16px; background: var(--surface); border-bottom: 1px solid var(--border);
+    flex-shrink: 0; z-index: 26; min-height: 42px;
+  }
+  .tabbar { display: flex; align-items: center; gap: 4px; overflow-x: auto; scrollbar-width: thin; }
+  .tab-btn {
+    border: 1px solid transparent; background: transparent; color: var(--fg-muted);
+    padding: 5px 10px; border-radius: 8px; font-size: 12.2px; font-weight: 600; cursor: pointer;
+    white-space: nowrap; display: inline-flex; align-items: center; gap: 6px; transition: all 0.12s;
+  }
+  .tab-btn:hover { background: var(--surface-2); color: var(--fg); }
+  .tab-btn.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent-border); }
+  .tab-num { font-family: var(--font-mono); font-size: 10.5px; padding: 0 5px; border-radius: 4px; background: var(--surface-2); color: var(--fg-subtle); }
+  .tab-btn.active .tab-num { background: var(--accent); color: #fff; }
+  .tab-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
+  /* Breadcrumb Bar */
+  .breadcrumb-bar {
+    display: none; align-items: center; gap: 8px; padding: 7px 16px;
+    background: linear-gradient(90deg, var(--portal-soft), var(--surface));
+    border-bottom: 1px solid var(--portal-border); flex-shrink: 0; z-index: 25;
+  }
+  .breadcrumb-bar.visible { display: flex; }
+  .bc-back-btn {
+    border: 1px solid var(--portal-border); background: var(--surface); color: var(--portal);
+    border-radius: 7px; padding: 4px 10px; font-size: 12px; font-weight: 700; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px; flex-shrink: 0;
+  }
+  .bc-back-btn:hover { background: var(--portal); color: #fff; }
+  .bc-trail { display: flex; align-items: center; gap: 4px; font-size: 12px; flex: 1; min-width: 120px; overflow-x: auto; scrollbar-width: none; }
+  .bc-trail::-webkit-scrollbar { display: none; }
+  .bc-crumb {
+    border: none; background: transparent; color: var(--fg-muted); font-size: 12px; font-weight: 600;
+    padding: 3px 7px; border-radius: 6px; cursor: pointer; white-space: nowrap;
+  }
+  .bc-crumb:hover { background: var(--surface); color: var(--portal); }
+  .bc-crumb.current { background: var(--portal); color: #fff; cursor: default; }
+  .bc-node-pill {
+    font-family: var(--font-mono); font-size: 10.5px; padding: 1px 7px; border-radius: 99px;
+    background: var(--surface); border: 1px solid var(--portal-border); color: var(--portal); font-weight: 700; white-space: nowrap;
+  }
+  .bc-node-pill.is-impact { border-color: var(--impact-border); color: var(--impact); background: var(--impact-soft); }
+  .bc-sep { color: var(--fg-subtle); }
+
+  /* Workspace & Canvas */
+  .workspace { flex: 1; display: flex; min-height: 0; position: relative; }
+  .stage-wrap {
+    flex: 1; position: relative; overflow: hidden;
+    background-color: var(--bg);
+    background-image: radial-gradient(var(--bg-dot) 1.1px, transparent 1.1px);
+    background-size: 20px 20px;
+    cursor: grab; user-select: none; -webkit-user-select: none; touch-action: none;
+  }
+  .stage-wrap *, .stage-wrap *::before, .stage-wrap *::after { user-select: none; -webkit-user-select: none; -webkit-user-drag: none; }
+  .stage-wrap.panning { cursor: grabbing; }
+
+  .canvas-world, .canvas-ghost {
+    position: absolute; top: 0; left: 0; transform-origin: 0 0; will-change: transform, opacity;
+  }
+  .canvas-ghost { pointer-events: none; z-index: 4; }
+  .canvas-world { z-index: 5; }
+
+  /* Hero Morph Card flying between charts */
+  .hero-morph-card {
+    pointer-events: none !important;
+    z-index: 999 !important;
+    will-change: transform, opacity;
+    border-color: var(--portal) !important;
+  }
+
+  /* Groups & Portal Docks */
+  .fc-group { position: absolute; background: var(--group-bg); border: 1.5px dashed var(--group-bd); border-radius: 14px; pointer-events: none; }
+  .fc-group.dock-in { background: var(--dock-in-bg); border-color: var(--portal-border); border-width: 1.8px; }
+  .fc-group.dock-out { background: var(--dock-out-bg); border-color: var(--impact-border); border-width: 1.8px; }
+  .fc-group-label {
+    position: absolute; top: -11px; left: 14px; background: var(--surface);
+    border: 1px solid var(--border-strong); color: var(--fg-muted);
+    font-size: 10.5px; font-weight: 700; letter-spacing: 0.02em; padding: 1px 9px;
+    border-radius: 99px; text-transform: uppercase; white-space: nowrap;
+  }
+  .fc-group.dock-in .fc-group-label { border-color: var(--portal-border); color: var(--portal); background: var(--portal-soft); }
+  .fc-group.dock-out .fc-group-label { border-color: var(--impact-border); color: var(--impact); background: var(--impact-soft); }
+
+  /* SVG Edges */
+  .edges-svg { position: absolute; top: 0; left: 0; overflow: visible; pointer-events: none; }
+  .edge-path { fill: none; stroke: var(--edge-default); stroke-width: 1.8; transition: stroke 0.15s, stroke-width 0.15s, opacity 0.15s; }
+  .edge-path.kind-yes { stroke: var(--edge-yes); }
+  .edge-path.kind-no, .edge-path.kind-err { stroke: var(--edge-no); }
+  .edge-path.kind-db { stroke: var(--edge-db); }
+  .edge-path.kind-async { stroke: var(--edge-async); stroke-dasharray: 6 4; }
+  .edge-path.kind-portal { stroke: var(--edge-portal); stroke-width: 2.5; stroke-dasharray: 8 4; animation: dashFlow 0.9s linear infinite; }
+  .edge-path.kind-portal-soft { stroke: var(--edge-portal); stroke-width: 1.9; stroke-dasharray: 5 5; opacity: 0.65; }
+  .edge-path.kind-impact { stroke: var(--edge-impact); stroke-width: 2.5; stroke-dasharray: 8 4; animation: dashFlow 0.95s linear infinite; }
+  .edge-path.kind-read { stroke: var(--edge-read); stroke-width: 2.2; stroke-dasharray: 6 4; }
+  .edge-path.kind-meta-shared { stroke: var(--edge-portal); stroke-width: 2; stroke-dasharray: 5 4; opacity: 0.85; }
+  .edge-path.kind-meta-impact { stroke: var(--edge-impact); stroke-width: 2; stroke-dasharray: 6 4; opacity: 0.85; }
+  .is-meta-arc { transition: opacity 0.18s ease; }
+  .stage-wrap.hide-meta-arcs .is-meta-arc { opacity: 0 !important; pointer-events: none; }
+
+  .stage-wrap.has-selection .edge-path { opacity: 0.22; }
+  .stage-wrap.has-selection .edge-label-g { opacity: 0.30; }
+  .stage-wrap.has-selection .edge-path.is-active,
+  .stage-wrap.has-selection .edge-path.kind-portal,
+  .stage-wrap.has-selection .edge-path.kind-impact { opacity: 1; stroke-width: 2.8; }
+  .stage-wrap.has-selection .edge-label-g.is-active,
+  .stage-wrap.has-selection .edge-label-g.kind-portal,
+  .stage-wrap.has-selection .edge-label-g.kind-impact { opacity: 1; }
+  @keyframes dashFlow { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+
+  .edge-label-bg { fill: var(--surface); stroke: var(--border-strong); stroke-width: 1; rx: 6; ry: 6; }
+  .edge-label-text { font-family: var(--font-sans); font-size: 10.5px; font-weight: 600; fill: var(--fg-muted); text-anchor: middle; dominant-baseline: central; }
+  .edge-label-g.kind-portal .edge-label-text,
+  .edge-label-g.kind-portal-soft .edge-label-text,
+  .edge-label-g.kind-meta-shared .edge-label-text { fill: var(--portal); font-weight: 700; }
+  .edge-label-g.kind-portal .edge-label-bg,
+  .edge-label-g.kind-portal-soft .edge-label-bg,
+  .edge-label-g.kind-meta-shared .edge-label-bg { stroke: var(--portal-border); fill: var(--portal-soft); }
+  .edge-label-g.kind-impact .edge-label-text,
+  .edge-label-g.kind-meta-impact .edge-label-text { fill: var(--impact); font-weight: 700; }
+  .edge-label-g.kind-impact .edge-label-bg,
+  .edge-label-g.kind-meta-impact .edge-label-bg { stroke: var(--impact-border); fill: var(--impact-soft); }
+  .edge-label-g.kind-read .edge-label-text { fill: var(--read); font-weight: 700; }
+  .edge-label-g.kind-read .edge-label-bg { stroke: var(--read-border); fill: var(--read-soft); }
+
+  /* Flowchart Nodes */
+  .fc-node {
+    position: absolute; width: 256px; background: var(--c-process-bg);
+    border: 1.8px solid var(--c-process-bd); border-radius: var(--radius);
+    padding: 9px 11px; box-shadow: var(--shadow-sm); cursor: pointer;
+    transition: transform 0.14s, box-shadow 0.16s, border-color 0.15s, opacity 0.15s;
+    pointer-events: auto;
+  }
+  .fc-node:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); z-index: 10; }
+
+  /* Stacked layer visual for nodes with Sub-Chart */
+  .fc-node.has-subchart::before {
+    content: ""; position: absolute; inset: 4px -4px -5px 4px; border-radius: var(--radius);
+    background: var(--portal-soft); border: 1.5px solid var(--portal-border); z-index: -1;
+    transition: transform 0.16s, border-color 0.16s; pointer-events: none;
+  }
+  .fc-node.has-subchart:hover::before { transform: translate(2px, 2px); border-color: var(--portal); }
+  .stage-wrap.mode-subchart .fc-node.has-subchart { cursor: zoom-in; }
+
+  /* Hover peer highlight (when hovering Node A, Node D sharing Chart A1 also glows!) */
+  .fc-node.peer-glow-shared {
+    box-shadow: 0 0 0 3px var(--portal-soft), 0 0 0 5px var(--portal), var(--shadow-md) !important;
+    z-index: 12;
+  }
+  .fc-node.peer-glow-impact {
+    box-shadow: 0 0 0 3px var(--impact-soft), 0 0 0 5px var(--impact), var(--shadow-md) !important;
+    z-index: 12;
+  }
+
+  .node-quick-detail {
+    position: absolute; top: -10px; right: -10px; width: 24px; height: 24px; border-radius: 50%;
+    border: 1.5px solid var(--border-strong); background: var(--surface); color: var(--fg-muted);
+    font-size: 11px; font-weight: 800; font-family: var(--font-mono);
+    display: grid; place-items: center; cursor: pointer; opacity: 0; transform: scale(0.85);
+    transition: opacity 0.14s, transform 0.14s, background 0.12s, color 0.12s; box-shadow: var(--shadow-sm); z-index: 6;
+  }
+  .fc-node:hover .node-quick-detail { opacity: 1; transform: scale(1); }
+  .node-quick-detail:hover { background: var(--accent); color: #fff; border-color: var(--accent); }
+
+  /* Sub-chart Footer Badges on Node */
+  .node-subchart-bar {
+    margin-top: 7px; padding-top: 6px; border-top: 1px dashed var(--border-strong);
+    display: flex; flex-wrap: wrap; align-items: center; gap: 5px;
+  }
+  .chart-pill {
+    display: inline-flex; align-items: center; gap: 4px; font-size: 10.5px; font-weight: 700;
+    padding: 2px 8px; border-radius: 99px; cursor: zoom-in; border: 1px solid;
+    transition: transform 0.12s, filter 0.12s; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .chart-pill:hover { transform: translateY(-1px); filter: brightness(0.95); }
+  .chart-pill.sig-purple { background: var(--portal-soft); border-color: var(--portal-border); color: var(--portal); }
+  .chart-pill.sig-cyan { background: var(--read-soft); border-color: var(--read-border); color: var(--read); }
+  .chart-pill.sig-orange { background: var(--impact-soft); border-color: var(--impact-border); color: var(--impact); }
+  .micro-tag {
+    font-size: 9.8px; font-weight: 700; padding: 1px 6px; border-radius: 4px;
+    background: var(--surface-2); color: var(--fg-muted); border: 1px solid var(--border);
+  }
+  .micro-tag.is-shared { background: var(--portal-soft); color: var(--portal); border-color: var(--portal-border); }
+  .micro-tag.is-impact { background: var(--impact-soft); color: var(--impact); border-color: var(--impact-border); }
+
+  /* Portal Cards (Left Incoming Dock & Right Outgoing Impact Dock) */
+  .fc-node.is-portal-in {
+    border: 1.8px dashed var(--portal-border);
+    opacity: 0.88;
+  }
+  .fc-node.is-portal-in:hover { opacity: 1; border-color: var(--portal); }
+  .fc-node.is-portal-in.is-active-origin {
+    opacity: 1;
+    border: 2.2px solid var(--portal) !important;
+    box-shadow: 0 0 0 4px var(--portal-soft), var(--shadow-md);
+  }
+  .fc-node.is-portal-impact {
+    border: 2px dashed var(--impact) !important;
+    background: var(--impact-soft) !important;
+  }
+  .fc-node.is-portal-impact:hover { box-shadow: 0 0 0 4px var(--impact-soft), var(--shadow-md); }
+  .fc-node.is-portal-read {
+    border: 2px dashed var(--read) !important;
+    background: var(--read-soft) !important;
+  }
+
+  .portal-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    margin: -9px -11px 7px -11px; padding: 5px 10px;
+    border-radius: 7px 7px 0 0; font-size: 9.8px; font-weight: 800;
+    letter-spacing: 0.03em; text-transform: uppercase;
+  }
+  .portal-head.ph-active { background: linear-gradient(90deg, var(--portal), #6366f1); color: #fff; }
+  .portal-head.ph-sibling { background: var(--portal-soft); color: var(--portal); border-bottom: 1px solid var(--portal-border); }
+  .portal-head.ph-impact { background: linear-gradient(90deg, var(--impact), #f59e0b); color: #fff; }
+  .portal-head.ph-read { background: linear-gradient(90deg, var(--read), #0284c7); color: #fff; }
+
+  .portal-mini-btn {
+    border: 1px solid currentColor; background: rgba(255,255,255,0.18); color: inherit;
+    border-radius: 5px; padding: 1px 6px; font-size: 9.8px; font-weight: 700; cursor: pointer;
+  }
+  .portal-mini-btn:hover { background: rgba(255,255,255,0.34); }
+  .portal-foot {
+    margin-top: 7px; padding-top: 6px; border-top: 1px dashed rgba(148,163,184,0.4);
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    font-size: 10.5px; font-weight: 700;
+  }
+
+  /* Arrival pulse */
+  .fc-node.pulse-target { animation: targetPulse 0.85s ease; }
+  .fc-node.pulse-impact { animation: impactPulse 0.95s ease; }
+  @keyframes targetPulse {
+    0% { box-shadow: 0 0 0 0 rgba(124, 58, 237, 0.55); }
+    70% { box-shadow: 0 0 0 14px rgba(124, 58, 237, 0); }
+    100% { box-shadow: var(--shadow-sm); }
+  }
+  @keyframes impactPulse {
+    0% { box-shadow: 0 0 0 0 rgba(234, 88, 12, 0.65); }
+    70% { box-shadow: 0 0 0 16px rgba(234, 88, 12, 0); }
+    100% { box-shadow: var(--shadow-sm); }
+  }
+
+  .stage-wrap.has-selection .fc-node { opacity: 0.58; }
+  .stage-wrap.has-selection .fc-node.is-neighbor,
+  .stage-wrap.has-selection .fc-node.is-portal-in,
+  .stage-wrap.has-selection .fc-node.is-portal-impact { opacity: 0.95; }
+  .stage-wrap.has-selection .fc-node.is-selected {
+    opacity: 1; z-index: 15;
+    box-shadow: 0 0 0 3px var(--accent-soft), 0 0 0 5px var(--accent), var(--shadow-lg);
+  }
+
+  .fc-node.type-entry { background: var(--c-entry-bg); border-color: var(--c-entry-bd); border-left-width: 5px; }
+  .fc-node.type-decision { background: var(--c-decision-bg); border-color: var(--c-decision-bd); border-radius: 14px; }
+  .fc-node.type-db { background: var(--c-db-bg); border-color: var(--c-db-bd); border-top-width: 4px; }
+  .fc-node.type-ext { background: var(--c-ext-bg); border-color: var(--c-ext-bd); border-style: dashed; }
+  .fc-node.type-ok { background: var(--c-ok-bg); border-color: var(--c-ok-bd); border-radius: 16px; }
+  .fc-node.type-err { background: var(--c-err-bg); border-color: var(--c-err-bd); border-radius: 16px; }
+  .fc-node.type-sec { background: var(--c-sec-bg); border-color: var(--c-sec-bd); }
+
+  .node-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
+  .node-tag {
+    font-family: var(--font-mono); font-size: 9.8px; font-weight: 700; padding: 1px 6px;
+    border-radius: 4px; background: var(--surface-2); color: var(--fg-muted);
+    max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .type-entry .node-tag { background: var(--c-entry-bd); color: #fff; }
+  .type-decision .node-tag { background: var(--c-decision-bd); color: #fff; }
+  .type-db .node-tag { background: var(--c-db-bd); color: #fff; }
+  .type-ext .node-tag { background: var(--c-ext-bd); color: #fff; }
+  .type-ok .node-tag { background: var(--c-ok-bd); color: #fff; }
+  .type-err .node-tag { background: var(--c-err-bd); color: #fff; }
+  .type-sec .node-tag { background: var(--c-sec-bd); color: #fff; }
+  .node-step { font-family: var(--font-mono); font-size: 10px; color: var(--fg-subtle); flex-shrink: 0; }
+  .node-title { font-size: 12.8px; font-weight: 700; color: var(--fg); line-height: 1.3; margin-bottom: 3px; }
+  .node-sub { font-size: 11.2px; color: var(--fg-muted); line-height: 1.35; }
+  .node-sub code { font-family: var(--font-mono); font-size: 10.4px; background: rgba(148,163,184,0.16); padding: 0 3px; border-radius: 3px; }
+
+  /* ER Table inside node */
+  .fc-node.has-columns { padding: 0; overflow: visible; }
+  .fc-node.has-columns .er-inner { border-radius: calc(var(--radius) - 2px); overflow: hidden; }
+  .fc-node.has-columns .er-head { padding: 8px 11px 7px; border-bottom: 1.5px solid var(--c-db-bd); background: var(--c-db-bg); }
+  .er-cols { background: var(--surface); padding: 4px 0; }
+  .er-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 3.5px 10px; font-family: var(--font-mono); font-size: 11px; border-bottom: 1px solid var(--border); }
+  .er-row:last-child { border-bottom: none; }
+  .er-key { font-size: 9.5px; font-weight: 700; text-align: center; padding: 1px 4px; border-radius: 4px; }
+  .er-key.k-pk { background: #fef3c7; color: #b45309; border: 1px solid #f59e0b; }
+  .er-key.k-fk { background: #dbeafe; color: #1d4ed8; border: 1px solid #3b82f6; }
+  .er-key.k-none { color: var(--fg-subtle); }
+  .er-name { font-weight: 600; color: var(--fg); }
+  .er-type { color: var(--fg-subtle); font-size: 10.2px; }
+
+  /* Stage Overlays */
+  .stage-legend {
+    position: absolute; top: 12px; left: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 5px 11px;
+    font-size: 11px; color: var(--fg-muted); box-shadow: var(--shadow-sm); z-index: 20;
+  }
+  .legend-item { display: inline-flex; align-items: center; gap: 5px; }
+  .legend-stack { width: 11px; height: 11px; border-radius: 3px; background: var(--surface); border: 1.5px solid var(--portal); box-shadow: 2px 2px 0 var(--portal-border); }
+  .legend-line { width: 16px; height: 0; border-top: 2.2px dashed; }
+
+  .stage-mode-pill {
+    position: absolute; top: 12px; right: 12px; display: flex; align-items: center; gap: 7px;
+    padding: 5px 11px; border-radius: 99px; font-size: 11.5px; font-weight: 600; z-index: 20;
+    box-shadow: var(--shadow-sm); pointer-events: none; border: 1px solid;
+  }
+  .stage-mode-pill.is-subchart { background: var(--portal-soft); border-color: var(--portal-border); color: var(--portal); }
+  .stage-mode-pill.is-detail { background: var(--accent-soft); border-color: var(--accent-border); color: var(--accent); }
+  .mode-dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+
+  .stage-controls {
+    position: absolute; bottom: 14px; left: 14px; display: flex; align-items: center; gap: 5px;
+    background: var(--surface); border: 1px solid var(--border-strong); border-radius: 10px; padding: 5px;
+    box-shadow: var(--shadow-md); z-index: 20;
+  }
+  .zoom-readout { font-family: var(--font-mono); font-size: 11.5px; color: var(--fg-muted); min-width: 44px; text-align: center; }
+  .stage-hint {
+    position: absolute; bottom: 14px; right: 14px; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 8px; padding: 5px 10px; font-size: 11.5px; color: var(--fg-subtle); box-shadow: var(--shadow-sm);
+    z-index: 20; pointer-events: none;
+  }
+
+  /* Inspector */
+  .inspector {
+    width: 430px; max-width: 46vw; background: var(--surface); border-left: 1px solid var(--border);
+    display: flex; flex-direction: column; min-height: 0; z-index: 25;
+    transition: width 0.18s ease, transform 0.18s ease; flex-shrink: 0;
+  }
+  .inspector.collapsed { width: 0; border-left: none; overflow: hidden; }
+  .inspector-head { padding: 13px 16px; border-bottom: 1px solid var(--border); display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+  .inspector-badges { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 6px; }
+  .badge { font-family: var(--font-mono); font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 5px; background: var(--surface-2); color: var(--fg-muted); }
+  .badge.portal-badge { color: var(--portal); background: var(--portal-soft); border: 1px solid var(--portal-border); }
+  .badge.impact-badge { color: var(--impact); background: var(--impact-soft); border: 1px solid var(--impact-border); }
+  .inspector-title { margin: 0; font-size: 15.5px; font-weight: 700; line-height: 1.3; }
+  .inspector-body { flex: 1; overflow-y: auto; padding: 15px; display: flex; flex-direction: column; gap: 14px; }
+  .sec-block h3 { margin: 0 0 7px; font-size: 11.2px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--fg-subtle); display: flex; align-items: center; justify-content: space-between; }
+  .sec-block p { margin: 0; font-size: 13px; color: var(--fg); line-height: 1.6; }
+  .detail-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 5px; font-size: 12.8px; }
+  .detail-list code, .sec-block p code { font-family: var(--font-mono); font-size: 11.6px; background: var(--surface-2); border: 1px solid var(--border); padding: 1px 4px; border-radius: 4px; }
+
+  .subchart-list { display: flex; flex-direction: column; gap: 7px; }
+  .subchart-card {
+    border: 1.5px solid var(--portal-border); background: var(--portal-soft); border-radius: 10px;
+    padding: 9px 11px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  }
+  .subchart-card.is-impact { border-color: var(--impact-border); background: var(--impact-soft); }
+  .subchart-card.is-read { border-color: var(--read-border); background: var(--read-soft); }
+  .subchart-card-title { font-size: 12.8px; font-weight: 700; }
+  .subchart-card-sub { font-size: 11.3px; color: var(--fg-muted); margin-top: 2px; }
+
+  .link-builder { background: var(--bg); border: 1px dashed var(--border-strong); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+  .link-builder.hidden { display: none; }
+  .lb-row { display: flex; flex-direction: column; gap: 3px; }
+  .lb-label { font-size: 11px; font-weight: 700; color: var(--fg-subtle); }
+  .lb-select, .lb-input { width: 100%; padding: 6px 8px; border-radius: 7px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--fg); font-size: 12px; }
+  .lb-actions { display: flex; gap: 6px; justify-content: flex-end; }
+
+  /* Graph Map Modal */
+  .modal-backdrop {
+    position: fixed; inset: 0; background: rgba(15, 23, 42, 0.52); backdrop-filter: blur(3px);
+    display: none; align-items: center; justify-content: center; z-index: 90; padding: 20px;
+  }
+  .modal-backdrop.open { display: flex; }
+  .modal {
+    width: min(980px, 95vw); max-height: 88vh; background: var(--surface);
+    border: 1px solid var(--border-strong); border-radius: 14px; box-shadow: var(--shadow-lg);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .modal-head { padding: 14px 18px; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .modal-title { font-size: 16px; font-weight: 800; margin: 0; }
+  .modal-sub { font-size: 12px; color: var(--fg-subtle); margin-top: 2px; }
+  .modal-body { padding: 16px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
+  .map-svg-box { background: var(--bg); border: 1px solid var(--border); border-radius: 12px; padding: 12px; overflow-x: auto; flex-shrink: 0; }
+  .map-links-table { display: flex; flex-direction: column; gap: 6px; }
+  .map-link-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 8px 11px; border-radius: 8px; background: var(--bg); border: 1px solid var(--border); font-size: 12px; }
+  .map-link-flow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex: 1; min-width: 0; }
+  .map-link-pill { font-family: var(--font-mono); font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 5px; background: var(--surface); border: 1px solid var(--border-strong); }
+  .map-link-pill.target-drill { background: var(--portal-soft); border-color: var(--portal-border); color: var(--portal); }
+  .map-link-pill.target-impact { background: var(--impact-soft); border-color: var(--impact-border); color: var(--impact); }
+  .map-link-pill.target-read { background: var(--read-soft); border-color: var(--read-border); color: var(--read); }
+
+  /* Toast */
+  .toast {
+    position: fixed; bottom: 62px; left: 50%; transform: translateX(-50%) translateY(10px);
+    background: var(--fg); color: var(--surface); padding: 8px 14px; border-radius: 99px;
+    font-size: 12.2px; font-weight: 600; box-shadow: var(--shadow-lg); opacity: 0;
+    pointer-events: none; transition: opacity 0.2s, transform 0.2s; z-index: 95;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  @media (hover: none) {
+    .node-quick-detail { opacity: 0.92; transform: scale(1); width: 26px; height: 26px; top: -11px; right: -11px; }
+  }
+  @media (max-width: 1220px) { .stage-hint, .brand-sub { display: none; } }
+  @media (max-width: 960px) {
+    .search-wrap { width: 150px; }
+    .inspector { position: absolute; top: 0; right: 0; bottom: 0; width: min(410px, 92vw); max-width: 92vw; }
+    .inspector.collapsed { transform: translateX(100%); width: min(410px, 92vw); }
+  }
+  @media (max-width: 768px) {
+    .topbar { flex-wrap: wrap; padding: 7px 10px; gap: 7px; }
+    .brand { flex: 1 1 100%; }
+    .brand-mark { min-width: 26px; height: 26px; font-size: 11px; }
+    .brand-title { font-size: 13.5px; }
+    .topbar-right { width: 100%; flex-wrap: wrap; gap: 6px; }
+    .mode-switch { padding: 2px; }
+    .mode-btn { padding: 4px 8px; font-size: 11.5px; }
+    .mode-kbd, .search-kbd { display: none; }
+    .search-wrap { flex: 1 1 130px; width: auto; min-width: 115px; }
+    .search-input { padding: 5px 8px; font-size: 12px; }
+    .search-results { width: min(340px, calc(100vw - 20px)); right: auto; left: 0; }
+    .btn { padding: 5px 8px; font-size: 11.5px; }
+    .subbar { padding: 5px 10px; gap: 6px; }
+    .tab-btn { padding: 4.5px 8px; font-size: 11.8px; }
+    .breadcrumb-bar { padding: 6px 10px; gap: 6px; }
+    .stage-legend, .stage-hint { display: none; }
+    .stage-mode-pill { top: 8px; right: 8px; left: 8px; justify-content: center; font-size: 11px; padding: 4px 10px; }
+    .stage-controls { left: 10px; right: 10px; bottom: 10px; max-width: calc(100vw - 20px); overflow-x: auto; padding: 4px; gap: 4px; }
+    .inspector {
+      position: fixed; left: 0; right: 0; top: auto; bottom: 0;
+      width: 100% !important; max-width: 100vw !important;
+      height: 62dvh; max-height: 76dvh;
+      border-left: none; border-top: 1.5px solid var(--border-strong);
+      border-radius: 16px 16px 0 0; box-shadow: 0 -10px 30px rgba(15, 23, 42, 0.22);
+      transform: translateY(0); transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .inspector::before {
+      content: ""; display: block; width: 38px; height: 4px; border-radius: 99px;
+      background: var(--border-strong); margin: 8px auto 0; flex-shrink: 0;
+    }
+    .inspector.collapsed { transform: translateY(105%); width: 100% !important; border-top: none; pointer-events: none; }
+    .inspector-head { padding: 10px 14px; }
+    .inspector-body { padding: 12px 14px 20px; }
+    .modal-backdrop { padding: 10px; }
+    .modal { width: 96vw; max-height: 90dvh; }
+    .modal-head { flex-wrap: wrap; padding: 12px 14px; }
+    .modal-body { padding: 12px 14px; }
+    .map-svg-box { -webkit-overflow-scrolling: touch; }
+    .map-link-row { flex-direction: column; align-items: stretch; gap: 7px; }
+    .map-link-row .btn { justify-content: center; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">FC2</div>
+      <div>
+        <div class="brand-title">Flexible Sub-Node-Chart v2 · Shared Dock &amp; Cross-Impact</div>
+        <div class="brand-sub">Main (A–E) · Node A &amp; D cùng vào Chart A1 · Chart C1 tác động sang A1 &amp; B1 · FLIP Spatial Zoom</div>
+      </div>
+    </div>
+
+    <div class="topbar-right">
+      <div class="mode-switch" role="group" aria-label="Chế độ khi bấm vào ô">
+        <button id="modeDetailBtn" class="mode-btn mode-detail"><span>📄 Chi tiết</span></button>
+        <button id="modeSubchartBtn" class="mode-btn mode-subchart active"><span>🔍 Sub-Chart</span><span class="mode-kbd">M</span></button>
+      </div>
+
+      <button id="graphMapBtn" class="btn btn-portal">🗺 Bản đồ Graph</button>
+
+      <div class="search-wrap">
+        <input id="searchInput" class="search-input" type="search" placeholder="Tìm node trên mọi chart..." autocomplete="off">
+        <span class="search-kbd">/</span>
+        <div id="searchResults" class="search-results"></div>
+      </div>
+      <button id="toggleInspectorBtn" class="btn">Chi tiết</button>
+      <button id="themeBtn" class="btn btn-icon">Tối</button>
+    </div>
+  </header>
+
+  <div class="subbar">
+    <nav id="tabbar" class="tabbar" aria-label="Các chart"></nav>
+    <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+      <button id="toggleMetaArcsBtn" class="btn btn-impact" title="Bật/tắt các đường quan hệ chung Chart & tác động chéo trên Main">🕸 Hiện quan hệ chéo: BẬT</button>
+    </div>
+  </div>
+
+  <div id="breadcrumbBar" class="breadcrumb-bar">
+    <button id="bcBackBtn" class="bc-back-btn">← Quay lại</button>
+    <div id="bcTrail" class="bc-trail"></div>
+  </div>
+
+  <div class="workspace">
+    <div id="stageWrap" class="stage-wrap mode-subchart">
+      <div class="stage-legend">
+        <span class="legend-item"><span class="legend-stack"></span>Có Sub-Chart (Zoom-in)</span>
+        <span class="legend-item"><span class="legend-line" style="border-color:var(--portal)"></span>Chung Chart / Nguồn vào</span>
+        <span class="legend-item"><span class="legend-line" style="border-color:var(--impact)"></span>⚡ Tác động sang Chart khác</span>
+        <span class="legend-item"><span class="legend-line" style="border-color:var(--read)"></span>Đọc / Tham chiếu chéo</span>
+      </div>
+
+      <div id="stageModePill" class="stage-mode-pill is-subchart">
+        <span class="mode-dot"></span>
+        <span id="stageModeText">Mode Sub-Chart: Bấm ô để FLIP Zoom-in</span>
+      </div>
+
+      <div id="canvasWorld" class="canvas-world">
+        <div id="groupsLayer"></div>
+        <svg id="edgesSvg" class="edges-svg"></svg>
+        <div id="nodesLayer"></div>
+      </div>
+
+      <div class="stage-controls">
+        <button id="zoomOutBtn" class="btn btn-icon">−</button>
+        <span id="zoomReadout" class="zoom-readout">100%</span>
+        <button id="zoomInBtn" class="btn btn-icon">+</button>
+        <button id="fitBtn" class="btn">Fit</button>
+        <button id="resetZoomBtn" class="btn">100%</button>
+      </div>
+
+      <div class="stage-hint">Phím M đổi Mode · Backspace quay lại · Hover Node A/C để thấy liên kết chéo</div>
+    </div>
+
+    <aside id="inspector" class="inspector collapsed">
+      <div class="inspector-head">
+        <div id="inspectorHeadContent">
+          <div class="inspector-badges"><span class="badge">Chi tiết &amp; Liên kết</span></div>
+          <h2 class="inspector-title">Chọn một ô</h2>
+        </div>
+        <button id="closeInspectorBtn" class="btn btn-icon">✕</button>
+      </div>
+      <div id="inspectorBody" class="inspector-body"></div>
+    </aside>
+  </div>
+</div>
+
+<!-- Graph Map Modal -->
+<div id="graphModal" class="modal-backdrop">
+  <div class="modal">
+    <div class="modal-head">
+      <div>
+        <h2 class="modal-title">🗺 Bản đồ Đồ thị Liên kết (Main · A1 · B1 · C1)</h2>
+        <div class="modal-sub">Thể hiện đồng thời: Nhiều node chung 1 Chart (Node A &amp; D → A1) + Tác động chéo giữa các Sub-Chart (C1 ⚡→ A1 &amp; B1).</div>
+      </div>
+      <div style="display:flex;gap:8px;align-items:center">
+        <button id="copyLinksJsonBtn" class="btn">Copy JSON Links</button>
+        <button id="closeGraphModalBtn" class="btn btn-icon">✕</button>
+      </div>
+    </div>
+    <div id="graphModalBody" class="modal-body"></div>
+  </div>
+</div>
+
+<div id="toast" class="toast"></div>
+
+<script>
+// ============================================================================
+// FLEXIBLE MANY-TO-MANY GRAPH MODEL
+// - Main has 5 Nodes: A, B, C, D, E
+// - Node A & Node D BOTH point to Chart A1 -> Inside Chart A1, BOTH appear visually in Left Portal Dock!
+// - Node B -> Chart B1
+// - Node C -> Chart C1 -> Inside Chart C1, steps impact Chart A1 & Chart B1 -> Right Impact Portal Dock!
+// - Inside Chart A1 & Chart B1 -> Automatically show incoming "⚡ Tác động từ C1" pointing to exact impacted node!
+// ============================================================================
+
+window.FLOWS = [
+  {
+    id: "main",
+    num: "MAIN",
+    title: "Main Flow (5 Node: A–E)",
+    subtitle: "Node A & D cùng dẫn vào Chart A1 · Node B → B1 · Node C → C1 (có tác động sang A1 & B1)",
+    overview: "Đây là sơ đồ Main gồm 5 node (A, B, C, D, E). Hover chuột vào Node A để thấy Node D cùng sáng (chung Chart A1). Hover Node C để thấy mũi tên cam báo C1 tác động sang A1 & B1. Bấm thẳng vào từng ô để trải nghiệm FLIP Spatial Zoom!",
+    colorSig: "blue",
+    dotColor: "#2563eb",
+    groups: [
+      { label: "Nhóm Đăng nhập (Chung Chart A1)", nodeIds: ["node_a", "node_d"] },
+      { label: "Xử lý Nghiệp vụ & Bảo mật", nodeIds: ["node_b", "node_c", "node_e"] }
+    ],
+    nodes: [
+      {
+        id: "node_a",
+        x: 90,
+        y: 135,
+        w: 256,
+        type: "entry",
+        tag: "NODE A · EMAIL",
+        step: "A",
+        title: "Node A — Đăng nhập Email",
+        sub: "Xác thực mật khẩu → tạo phiên ở <code>Chart A1</code>",
+        summary: "Node A mở ra Chart A1 (Tạo & Quản lý Session). Điểm đặc biệt: Node D bên dưới cũng trỏ vào CÙNG Chart A1!",
+        details: [
+          "Bấm vào Node A → xem hiệu ứng <strong>FLIP Morph Zoom</strong> bay thẳng vào vị trí cổng vào của Chart A1.",
+          "Bên trong Chart A1, cả <strong>Node A</strong> (đang chọn) lẫn <strong>Node D</strong> (anh em cùng đích) đều hiện song song ở cột Cổng vào bên trái!"
+        ]
+      },
+      {
+        id: "node_b",
+        x: 475,
+        y: 135,
+        w: 256,
+        type: "sec",
+        tag: "NODE B · RBAC",
+        step: "B",
+        title: "Node B — Phân quyền & Profile",
+        sub: "Kiểm tra vai trò & Cache → <code>Chart B1</code>",
+        summary: "Node B mở ra Chart B1 (Phân quyền RBAC & Redis Cache). Chart B1 nhận tham chiếu đọc từ Chart A1 và chịu tác động xoá cache từ Chart C1.",
+        details: [
+          "Đọc hồ sơ & danh sách quyền từ Redis Cache (TTL 5 phút).",
+          "Khi <strong>Chart C1</strong> (Đổi mật khẩu / Khoá TK) chạy, C1 sẽ bắn tín hiệu tác động thẳng vào ô Redis Cache bên trong <strong>Chart B1</strong>!"
+        ]
+      },
+      {
+        id: "node_c",
+        x: 860,
+        y: 135,
+        w: 256,
+        type: "decision",
+        tag: "NODE C · SECURITY",
+        step: "C",
+        title: "Node C — Đổi Pass / Khoá TK",
+        sub: "Luồng bảo mật → <code>Chart C1</code> (⚡ tác động A1 & B1)",
+        summary: "Node C mở ra Chart C1. Bên trong C1 có 2 bước tác động trực tiếp sang Chart A1 (thu hồi toàn bộ phiên đăng nhập) và Chart B1 (xoá cache phân quyền).",
+        details: [
+          "Bấm vào Node C để zoom vào <strong>Chart C1</strong> — nhìn sang cột phải bạn sẽ thấy 2 thẻ <strong>Portal Tác động</strong> trỏ thẳng sang <strong>Chart A1</strong> và <strong>Chart B1</strong>!",
+          "Bấm thẳng vào thẻ Portal bên phải đó để bay chéo từ C1 → A1 hoặc C1 → B1 ngay lập tức!"
+        ]
+      },
+      {
+        id: "node_d",
+        x: 90,
+        y: 350,
+        w: 256,
+        type: "ext",
+        tag: "NODE D · GOOGLE",
+        step: "D",
+        title: "Node D — Đăng nhập Google",
+        sub: "OAuth xong → dùng chung <code>Chart A1</code> với Node A!",
+        summary: "Node D nằm cùng tầng Main với Node A và cũng liên kết tới CÙNG Chart A1 — minh hoạ việc nhiều node chia sẻ chung 1 sub-chart mà không cần vẽ lại.",
+        details: [
+          "Thử zoom vào <strong>Chart A1</strong> từ Node D: lúc này <strong>Node D</strong> sẽ phát sáng thành nguồn chính ở cột trái Chart A1, còn <strong>Node A</strong> nằm ngay phía trên nó!"
+        ]
+      },
+      {
+        id: "node_e",
+        x: 475,
+        y: 350,
+        w: 256,
+        type: "ok",
+        tag: "NODE E · AUDIT",
+        step: "E",
+        title: "Node E — Audit Log & Thông báo",
+        sub: "Ghi lịch sử hoạt động (ô lá — thử tự gắn link!)",
+        summary: "Node E là một node lá chưa gắn Sub-Chart sẵn. Bạn có thể mở Chi tiết ô này rồi bấm '+ Nối tới Chart khác' để thử liên kết động tới A1, B1 hoặc C1 ngay!",
+        details: [
+          "Nhận sự kiện từ Node B (truy cập trái phép) và Node C (đổi mật khẩu / khoá tài khoản).",
+          "Thử bấm <code>+ Nối tới Chart khác</code> bên trên để thấy đồ thị tự cập nhật tức thì ở cả 2 đầu!"
+        ]
+      }
+    ],
+    edges: [
+      { from: "node_a", to: "node_b", fromPort: "right", toPort: "left", label: "Gửi AT1" },
+      { from: "node_d", to: "node_b", fromPort: "right", toPort: "left", via: [[412, 412], [412, 215]], label: "Google OK", labelPoint: [412, 315], kind: "async" },
+      { from: "node_b", to: "node_c", fromPort: "right", toPort: "left", label: "Đổi pass" },
+      { from: "node_c", to: "node_e", fromPort: "bottom", toPort: "right", label: "Ghi audit log", kind: "yes" }
+    ]
+  },
+
+  {
+    id: "chart_a1",
+    num: "A1",
+    title: "Chart A1 — Tạo & Quản lý Session",
+    subtitle: "Chung nguồn vào từ CẢ Node A & Node D (Main) · Và chịu ⚡ tác động thu hồi từ Chart C1!",
+    overview: "Nhìn sang cột trái (Cổng vào): bạn sẽ thấy đồng thời CẢ Node A lẫn Node D cùng nối mũi tên vào A1.1, cộng thêm thẻ màu cam '⚡ Tác động từ Chart C1' nối thẳng vào A1.3 (Bảng sessions)! Nhìn sang cột phải: A1.4 tham chiếu đọc sang Chart B1.",
+    colorSig: "purple",
+    dotColor: "#7c3aed",
+    defaultEntryNodeId: "a1_1",
+    groups: [
+      { label: "Nội bộ Chart A1 · startSession()", nodeIds: ["a1_1", "a1_2", "a1_3", "a1_4"] }
+    ],
+    nodes: [
+      {
+        id: "a1_1",
+        x: 60,
+        y: 60,
+        w: 256,
+        type: "process",
+        tag: "A1.1 · CORE",
+        step: "1 / 4",
+        title: "A1.1 — Gọi startSession()",
+        sub: "Nhận chung từ cả <code>Node A (Email)</code> &amp; <code>Node D (Google)</code>",
+        summary: "Điểm hội tụ của cả Node A và Node D. Dù đăng nhập theo cách nào cũng chạy qua đúng 1 quy trình cấp phiên duy nhất.",
+        details: [
+          "Lấy <code>user.id</code>, <code>user.role</code> và metadata thiết bị (IP, User-Agent).",
+          "Mũi tên từ Node A và Node D ở cột trái đều hội tụ vào ô này."
+        ]
+      },
+      {
+        id: "a1_2",
+        x: 390,
+        y: 60,
+        w: 256,
+        type: "sec",
+        tag: "A1.2 · CRYPTO",
+        step: "2 / 4",
+        title: "A1.2 — Sinh secret & Ký AT1 / RT1",
+        sub: "Băm <code>sha256(secret_1)</code> · ký JWT sống 15 phút",
+        summary: "Sinh chuỗi bí mật ngẫu nhiên 256-bit cho Refresh Token và ký Access Token JWT gắn kèm session_id.",
+        details: [
+          "Chỉ lưu <code>token_hash</code> xuống DB, không bao giờ lưu secret gốc."
+        ]
+      },
+      {
+        id: "a1_3",
+        x: 60,
+        y: 245,
+        w: 290,
+        type: "db",
+        tag: "A1.3 · POSTGRES",
+        step: "3 / 4",
+        title: "A1.3 — Bảng sessions (⚡ Bị C1 tác động)",
+        sub: "Lưu dòng S1 — khi C1 đổi mật khẩu sẽ đặt <code>revoked_at = NOW()</code>",
+        columns: [
+          { key: "PK", name: "id", type: "UUID (S1)" },
+          { key: "FK", name: "user_id", type: "UUID" },
+          { key: "", name: "token_hash", type: "sha256(secret)" },
+          { key: "", name: "revoked_at", type: "NULL ← C1 cập nhật!" }
+        ],
+        summary: "Bảng sessions bị tác động trực tiếp từ bước C1.2 của Chart C1: mỗi khi user đổi mật khẩu hoặc bị khoá TK ở C1, cột revoked_at tại đây bị gán NOW() để đăng xuất mọi thiết bị cũ.",
+        details: [
+          "Nhìn mũi tên màu cam từ cột trái: nó đi thẳng từ <strong>C1.2 (Chart C1)</strong> vào đúng bảng này!"
+        ]
+      },
+      {
+        id: "a1_4",
+        x: 420,
+        y: 265,
+        w: 256,
+        type: "ok",
+        tag: "A1.4 · RESPONSE",
+        step: "4 / 4",
+        title: "A1.4 — Trả AT1 + RT1 về Client",
+        sub: "Kèm role đọc từ <code>Chart B1</code>",
+        summary: "Hoàn tất tạo phiên, trả cặp token về Client và đồng bộ role từ Chart B1.",
+        details: [
+          "Có mũi tên tham chiếu (xanh cyan) nối sang <strong>Chart B1</strong> ở cột phải."
+        ]
+      }
+    ],
+    edges: [
+      { from: "a1_1", to: "a1_2", fromPort: "right", toPort: "left", label: "Tạo token" },
+      { from: "a1_1", to: "a1_3", fromPort: "bottom", toPort: "top", label: "INSERT S1", kind: "db" },
+      { from: "a1_2", to: "a1_4", fromPort: "bottom", toPort: "top", label: "Đủ AT1 + RT1", kind: "yes" },
+      { from: "a1_3", to: "a1_4", fromPort: "right", toPort: "left", label: "Trả sid = S1", kind: "yes" }
+    ]
+  },
+
+  {
+    id: "chart_b1",
+    num: "B1",
+    title: "Chart B1 — Phân quyền RBAC & Cache",
+    subtitle: "Mở từ Node B (Main) · Nhận tham chiếu từ A1 · Chịu ⚡ tác động xoá Cache từ C1!",
+    overview: "Chart B1 quản lý phân quyền và Redis Cache. Cột trái hiện đồng thời: nguồn chính từ Node B (Main), tham chiếu từ Chart A1, và mũi tên cam '⚡ Tác động từ Chart C1' bắn thẳng vào B1.2 (Redis Cache)!",
+    colorSig: "cyan",
+    dotColor: "#0891b2",
+    defaultEntryNodeId: "b1_1",
+    groups: [
+      { label: "Nội bộ Chart B1 · RBAC & Cache", nodeIds: ["b1_1", "b1_2", "b1_3", "b1_4"] }
+    ],
+    nodes: [
+      {
+        id: "b1_1",
+        x: 60,
+        y: 60,
+        w: 256,
+        type: "entry",
+        tag: "B1.1 · LOAD",
+        step: "1 / 4",
+        title: "B1.1 — Nạp Profile & Danh sách Role",
+        sub: "Kiểm tra cache trước khi gọi Postgres",
+        summary: "Điểm vào của Chart B1 khi kiểm tra quyền truy cập API hoặc khi Chart A1 cần lấy role để nhúng vào JWT.",
+        details: [
+          "Ưu tiên đọc nhanh từ Redis ở bước <code>B1.2</code>."
+        ]
+      },
+      {
+        id: "b1_2",
+        x: 60,
+        y: 245,
+        w: 256,
+        type: "db",
+        tag: "B1.2 · REDIS CACHE",
+        step: "2 / 4",
+        title: "B1.2 — Redis Cache (⚡ Bị C1 xoá)",
+        sub: "Key <code>perm:{userId}</code> · TTL 5 phút",
+        summary: "Lưu cache quyền và mốc password_changed_at. Khi Chart C1 đổi mật khẩu hoặc khoá tài khoản, C1.3 sẽ bắn lệnh DEL thẳng vào ô này!",
+        details: [
+          "C1.3 gọi <code>DEL perm:{userId}</code> và cập nhật <code>pwd_changed_at</code> để chặn cả Access Token cũ còn hạn 15 phút."
+        ]
+      },
+      {
+        id: "b1_3",
+        x: 390,
+        y: 150,
+        w: 256,
+        type: "decision",
+        tag: "B1.3 · GUARD",
+        step: "3 / 4",
+        title: "B1.3 — Middleware requireRole()",
+        sub: "Kiểm tra role hợp lệ &amp; <code>iat &gt; pwd_changed_at</code>",
+        summary: "So sánh thời điểm phát hành JWT (iat) với mốc đổi mật khẩu mới nhất được C1 cập nhật.",
+        details: [
+          "Nếu token cấp trước lúc đổi mật khẩu → chặn <code>401</code> ngay lập tức!"
+        ]
+      },
+      {
+        id: "b1_4",
+        x: 720,
+        y: 150,
+        w: 240,
+        type: "ok",
+        tag: "B1.4 · RESULT",
+        step: "4 / 4",
+        title: "B1.4 — Cho qua API / Trả 403",
+        sub: "Hợp lệ → <code>next()</code> · Sai quyền → <code>403</code>",
+        summary: "Kết quả cuối cùng của tầng phân quyền RBAC.",
+        details: [
+          "Nếu bị từ chối nhiều lần sẽ đẩy log về Node E."
+        ]
+      }
+    ],
+    edges: [
+      { from: "b1_1", to: "b1_2", fromPort: "bottom", toPort: "top", label: "GET perm:uid", kind: "db" },
+      { from: "b1_1", to: "b1_3", fromPort: "right", toPort: "top", label: "Role list" },
+      { from: "b1_2", to: "b1_3", fromPort: "right", toPort: "bottom", label: "Cache hit", kind: "yes" },
+      { from: "b1_3", to: "b1_4", fromPort: "right", toPort: "left", label: "Hợp lệ", kind: "yes" }
+    ]
+  },
+
+  {
+    id: "chart_c1",
+    num: "C1",
+    title: "Chart C1 — Đổi Mật Khẩu & Khoá Bảo Mật",
+    subtitle: "Nhìn sang cột phải: C1.2 ⚡ tác động thẳng sang Chart A1, và C1.3 ⚡ tác động thẳng sang Chart B1!",
+    overview: "Đây là ví dụ điển hình cho câu hỏi 'trong C1 có tác động tới A1 và B1 thì thể hiện như nào?': hai bước C1.2 và C1.3 bắn mũi tên cam trực tiếp sang 2 Portal Card của Chart A1 và Chart B1 ở cột phải! Bấm vào từng Portal Card đó để nhảy chéo thẳng sang đúng ô bị tác động trong A1/B1!",
+    colorSig: "orange",
+    dotColor: "#ea580c",
+    defaultEntryNodeId: "c1_1",
+    groups: [
+      { label: "Nội bộ Chart C1 · Quy trình Bảo mật", nodeIds: ["c1_1", "c1_2", "c1_3", "c1_4"] }
+    ],
+    nodes: [
+      {
+        id: "c1_1",
+        x: 60,
+        y: 145,
+        w: 256,
+        type: "entry",
+        tag: "C1.1 · VERIFY",
+        step: "1 / 4",
+        title: "C1.1 — Xác minh Pass cũ & Hash mới",
+        sub: "Kiểm tra Argon2id &amp; cập nhật <code>users.password_hash</code>",
+        summary: "Xác nhận chính chủ đang đổi mật khẩu, băm mật khẩu mới và lưu xuống bảng users.",
+        details: [
+          "Sau khi lưu pass mới xong, lập tức chạy song song 2 nhánh tác động bảo mật sang Chart A1 và Chart B1."
+        ]
+      },
+      {
+        id: "c1_2",
+        x: 425,
+        y: 55,
+        w: 268,
+        type: "err",
+        tag: "C1.2 · ⚡ TÁC ĐỘNG A1",
+        step: "2A",
+        title: "C1.2 — Thu hồi toàn bộ Session cũ",
+        sub: "Đặt <code>revoked_at = NOW()</code> ở <strong>Chart A1</strong>",
+        summary: "Tác động trực tiếp sang Chart A1 (ô A1.3 · Bảng sessions): vô hiệu hoá toàn bộ Refresh Token trên mọi thiết bị khác để kẻ gian không thể gia hạn phiên.",
+        details: [
+          "Mũi tên cam bên phải nối thẳng sang <strong>Portal Chart A1 (A1.3)</strong> — bấm vào thẻ Portal đó để bay sang Chart A1 xem đúng ô bị tác động!"
+        ]
+      },
+      {
+        id: "c1_3",
+        x: 425,
+        y: 235,
+        w: 268,
+        type: "sec",
+        tag: "C1.3 · ⚡ TÁC ĐỘNG B1",
+        step: "2B",
+        title: "C1.3 — Xoá Cache quyền & Đánh dấu mốc",
+        sub: "Gọi <code>DEL perm:uid</code> ở <strong>Chart B1</strong>",
+        summary: "Tác động trực tiếp sang Chart B1 (ô B1.2 · Redis Cache): xoá sạch cache quyền và ghi nhận password_changed_at để chặn cả JWT còn hạn 15 phút.",
+        details: [
+          "Mũi tên cam bên phải nối thẳng sang <strong>Portal Chart B1 (B1.2)</strong> — bấm vào thẻ Portal đó để bay sang Chart B1 ngay!"
+        ]
+      },
+      {
+        id: "c1_4",
+        x: 60,
+        y: 335,
+        w: 256,
+        type: "ok",
+        tag: "C1.4 · DONE",
+        step: "3 / 4",
+        title: "C1.4 — Hoàn tất & Yêu cầu Login lại",
+        sub: "Trả <code>200 OK</code> · gửi email cảnh báo bảo mật",
+        summary: "Đổi mật khẩu thành công sau khi đã đảm bảo đồng bộ tác động sang cả A1 và B1.",
+        details: [
+          "Gửi sự kiện về Node E (Audit Log & Email thông báo)."
+        ]
+      }
+    ],
+    edges: [
+      { from: "c1_1", to: "c1_2", fromPort: "right", toPort: "left", label: "Thu hồi phiên", kind: "err" },
+      { from: "c1_1", to: "c1_3", fromPort: "right", toPort: "left", label: "Xoá cache", kind: "db" },
+      { from: "c1_1", to: "c1_4", fromPort: "bottom", toPort: "top", label: "Hoàn tất", kind: "yes" }
+    ]
+  }
+];
+
+// ============================================================================
+// DECOUPLED MANY-TO-MANY GRAPH LINKS
+// relation: "drill" (mở sub-chart) | "impact" (tác động chéo) | "read" (đọc/tham chiếu)
+// ============================================================================
+window.CHART_LINKS = [
+  // Main -> Sub-Charts (Notice Node A AND Node D BOTH link to Chart A1!)
+  {
+    id: "lnk_a_to_a1",
+    fromChart: "main",
+    fromNode: "node_a",
+    toChart: "chart_a1",
+    toNode: "a1_1",
+    label: "Email OK → startSession()",
+    relation: "drill"
+  },
+  {
+    id: "lnk_d_to_a1",
+    fromChart: "main",
+    fromNode: "node_d",
+    toChart: "chart_a1",
+    toNode: "a1_1",
+    label: "Google OK → dùng chung A1",
+    relation: "drill"
+  },
+  {
+    id: "lnk_b_to_b1",
+    fromChart: "main",
+    fromNode: "node_b",
+    toChart: "chart_b1",
+    toNode: "b1_1",
+    label: "Mở luồng RBAC (B1)",
+    relation: "drill"
+  },
+  {
+    id: "lnk_c_to_c1",
+    fromChart: "main",
+    fromNode: "node_c",
+    toChart: "chart_c1",
+    toNode: "c1_1",
+    label: "Mở quy trình bảo mật (C1)",
+    relation: "drill"
+  },
+
+  // Cross-Chart IMPACTS from C1 -> A1 and C1 -> B1!
+  {
+    id: "lnk_c1_impact_a1",
+    fromChart: "chart_c1",
+    fromNode: "c1_2",
+    toChart: "chart_a1",
+    toNode: "a1_3",
+    label: "⚡ Thu hồi Session (revoked_at)",
+    relation: "impact"
+  },
+  {
+    id: "lnk_c1_impact_b1",
+    fromChart: "chart_c1",
+    fromNode: "c1_3",
+    toChart: "chart_b1",
+    toNode: "b1_2",
+    label: "⚡ Xoá Redis Cache & Chặn JWT cũ",
+    relation: "impact"
+  },
+
+  // Cross-Chart READ reference from A1 -> B1!
+  {
+    id: "lnk_a1_read_b1",
+    fromChart: "chart_a1",
+    fromNode: "a1_4",
+    toChart: "chart_b1",
+    toNode: "b1_1",
+    label: "Đọc Role user gắn JWT",
+    relation: "read"
+  }
+];
+
+(() => {
+  const allLinks = [...window.CHART_LINKS];
+  const getFlowById = (id) => window.FLOWS.find((f) => f.id === id) || null;
+  const getNodeInFlow = (flowId, nodeId) => getFlowById(flowId)?.nodes.find((n) => n.id === nodeId) || null;
+  const getOutgoingLinks = (flowId, nodeId) => allLinks.filter((l) => l.fromChart === flowId && l.fromNode === nodeId);
+  const getChartOutgoingLinks = (flowId) => allLinks.filter((l) => l.fromChart === flowId);
+  const getChartIncomingLinks = (flowId) => allLinks.filter((l) => l.toChart === flowId);
+
+  const state = {
+    clickMode: "subchart", // "subchart" | "detail"
+    showMetaArcs: true,
+    currentChartId: "main",
+    activeOriginLinkId: null, // which incoming link is currently highlighted as entry
+    navStack: [], // [{ chartId, activeOriginLinkId, viaNodeId, viaLink, savedView }]
+    selectedId: null,
+    scale: 1,
+    tx: 0,
+    ty: 0,
+    isPanning: false,
+    panMoved: false,
+    panStartX: 0,
+    panStartY: 0,
+    origTx: 0,
+    origTy: 0,
+    inspectorOpen: false,
+    inspectorPinned: false,
+    isTransitioning: false
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const tabbar = $("tabbar");
+  const breadcrumbBar = $("breadcrumbBar");
+  const bcBackBtn = $("bcBackBtn");
+  const bcTrail = $("bcTrail");
+  const stageWrap = $("stageWrap");
+  const stageModePill = $("stageModePill");
+  const stageModeText = $("stageModeText");
+  const canvasWorld = $("canvasWorld");
+  const groupsLayer = $("groupsLayer");
+  const edgesSvg = $("edgesSvg");
+  const nodesLayer = $("nodesLayer");
+  const zoomReadout = $("zoomReadout");
+  const inspector = $("inspector");
+  const inspectorHeadContent = $("inspectorHeadContent");
+  const inspectorBody = $("inspectorBody");
+  const searchInput = $("searchInput");
+  const searchResults = $("searchResults");
+  const themeBtn = $("themeBtn");
+  const modeDetailBtn = $("modeDetailBtn");
+  const modeSubchartBtn = $("modeSubchartBtn");
+  const toggleMetaArcsBtn = $("toggleMetaArcsBtn");
+  const graphModal = $("graphModal");
+  const graphModalBody = $("graphModalBody");
+  const toastEl = $("toast");
+
+  let nodeElMap = new Map();
+  let groupElList = [];
+  let edgeRefs = [];
+  let toastTimer = null;
+
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" })[c]);
+  const showToast = (msg) => {
+    toastEl.textContent = msg;
+    toastEl.classList.add("show");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove("show"), 2600);
+  };
+
+  // --- Theme ---
+  const applyTheme = (t) => {
+    document.documentElement.setAttribute("data-theme", t);
+    themeBtn.textContent = t === "dark" ? "Sáng" : "Tối";
+    try { localStorage.setItem("fc2-demo-theme", t); } catch {}
+  };
+  themeBtn.addEventListener("click", () => applyTheme(document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark"));
+  (() => {
+    let saved = null;
+    try { saved = localStorage.getItem("fc2-demo-theme"); } catch {}
+    applyTheme(saved || "light");
+  })();
+
+  // --- 2 Click Modes ---
+  const setClickMode = (mode, silent = false) => {
+    state.clickMode = mode;
+    const isSub = mode === "subchart";
+    modeDetailBtn.classList.toggle("active", !isSub);
+    modeSubchartBtn.classList.toggle("active", isSub);
+    stageWrap.classList.toggle("mode-subchart", isSub);
+    stageWrap.classList.toggle("mode-detail", !isSub);
+    stageModePill.classList.toggle("is-subchart", isSub);
+    stageModePill.classList.toggle("is-detail", !isSub);
+    stageModeText.textContent = isSub
+      ? "Mode Sub-Chart: Bấm ô xếp lớp hoặc Portal để FLIP Zoom"
+      : "Mode Chi tiết: Bấm ô bất kỳ để xem giải thích & gắn link";
+    if (!silent) showToast(isSub ? "Mode Sub-Chart: Bấm ô để FLIP Zoom-in" : "Mode Chi tiết: Bấm ô để mở bảng giải thích");
+  };
+  modeDetailBtn.addEventListener("click", () => setClickMode("detail"));
+  modeSubchartBtn.addEventListener("click", () => setClickMode("subchart"));
+
+  toggleMetaArcsBtn.addEventListener("click", () => {
+    state.showMetaArcs = !state.showMetaArcs;
+    toggleMetaArcsBtn.textContent = state.showMetaArcs ? "🕸 Hiện quan hệ chéo: BẬT" : "🕸 Hiện quan hệ chéo: TẮT";
+    toggleMetaArcsBtn.classList.toggle("btn-impact", state.showMetaArcs);
+    stageWrap.classList.toggle("hide-meta-arcs", !state.showMetaArcs);
+  });
+
+  // --- Tabs ---
+  const renderTabs = () => {
+    tabbar.innerHTML = "";
+    window.FLOWS.forEach((f) => {
+      const btn = document.createElement("button");
+      btn.className = "tab-btn" + (f.id === state.currentChartId ? " active" : "");
+      btn.innerHTML = `<span class="tab-dot" style="background:${f.dotColor}"></span><span class="tab-num">${esc(f.num)}</span><span>${esc(f.title.replace(/^Chart [A-Z0-9]+ — /, ""))}</span>`;
+      btn.addEventListener("click", () => openChartDirectly(f.id));
+      tabbar.appendChild(btn);
+    });
+    toggleMetaArcsBtn.style.display = state.currentChartId === "main" ? "inline-flex" : "none";
+  };
+
+  // --- Breadcrumb ---
+  const renderBreadcrumbs = () => {
+    const hasDepth = state.navStack.length > 0;
+    breadcrumbBar.classList.toggle("visible", hasDepth);
+    if (!hasDepth) return;
+    const prev = state.navStack[state.navStack.length - 1];
+    const prevFlow = getFlowById(prev.chartId);
+    bcBackBtn.textContent = `← Quay lại ${prevFlow ? prevFlow.num : ""}`;
+
+    bcTrail.innerHTML = "";
+    state.navStack.forEach((frame, idx) => {
+      const f = getFlowById(frame.chartId);
+      const viaNode = getNodeInFlow(frame.chartId, frame.viaNodeId);
+      const btn = document.createElement("button");
+      btn.className = "bc-crumb";
+      btn.textContent = f ? `${f.num}` : frame.chartId;
+      btn.addEventListener("click", () => zoomOutToDepth(idx));
+      bcTrail.appendChild(btn);
+
+      if (viaNode) {
+        const s1 = document.createElement("span");
+        s1.className = "bc-sep";
+        s1.textContent = "›";
+        bcTrail.appendChild(s1);
+
+        const pill = document.createElement("span");
+        pill.className = "bc-node-pill" + (frame.viaLink?.relation === "impact" ? " is-impact" : "");
+        pill.textContent = (frame.viaLink?.relation === "impact" ? "⚡ " : "") + viaNode.title;
+        bcTrail.appendChild(pill);
+      }
+
+      const s2 = document.createElement("span");
+      s2.className = "bc-sep";
+      s2.textContent = "›";
+      bcTrail.appendChild(s2);
+    });
+
+    const cur = getFlowById(state.currentChartId);
+    const curEl = document.createElement("span");
+    curEl.className = "bc-crumb current";
+    curEl.textContent = cur ? `${cur.num}: ${cur.title.replace(/^Chart [A-Z0-9]+ — /, "")}` : state.currentChartId;
+    bcTrail.appendChild(curEl);
+  };
+
+  // --- Transform & Fit ---
+  const applyTransform = () => {
+    canvasWorld.style.transform = `translate(${state.tx}px, ${state.ty}px) scale(${state.scale})`;
+    zoomReadout.textContent = Math.round(state.scale * 100) + "%";
+  };
+  const clampScale = (s) => Math.min(2.2, Math.max(0.24, s));
+
+  const zoomAt = (factor, clientX, clientY) => {
+    const rect = stageWrap.getBoundingClientRect();
+    const px = clientX - rect.left, py = clientY - rect.top;
+    const nextScale = clampScale(state.scale * factor);
+    const ratio = nextScale / state.scale;
+    state.tx = px - (px - state.tx) * ratio;
+    state.ty = py - (py - state.ty) * ratio;
+    state.scale = nextScale;
+    applyTransform();
+  };
+
+  const computeBounds = () => {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    groupElList.forEach((el) => {
+      minX = Math.min(minX, el.offsetLeft);
+      minY = Math.min(minY, el.offsetTop - 16);
+      maxX = Math.max(maxX, el.offsetLeft + el.offsetWidth);
+      maxY = Math.max(maxY, el.offsetTop + el.offsetHeight);
+    });
+    nodeElMap.forEach((el) => {
+      minX = Math.min(minX, el.offsetLeft);
+      minY = Math.min(minY, el.offsetTop);
+      maxX = Math.max(maxX, el.offsetLeft + el.offsetWidth);
+      maxY = Math.max(maxY, el.offsetTop + el.offsetHeight);
+    });
+    // Include extra space for Main's top/left meta-arcs when visible
+    if (state.currentChartId === "main" && state.showMetaArcs) {
+      minX = Math.min(minX, -75);
+      minY = Math.min(minY, -25);
+    }
+    if (!isFinite(minX)) return { minX: 0, minY: 0, maxX: 900, maxY: 600 };
+    return { minX, minY, maxX, maxY };
+  };
+
+  const computeFitTransform = () => {
+    const b = computeBounds();
+    const rect = stageWrap.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return { tx: 0, ty: 0, scale: 1 };
+    const isNarrow = rect.width < 700;
+    const padTop = isNarrow ? 42 : 64, padBottom = isNarrow ? 54 : 58, padSide = isNarrow ? 16 : 32;
+    const availW = Math.max(200, rect.width - padSide * 2);
+    const availH = Math.max(200, rect.height - padTop - padBottom);
+    const contentW = Math.max(100, b.maxX - b.minX);
+    const contentH = Math.max(100, b.maxY - b.minY);
+    const s = clampScale(Math.min(availW / contentW, availH / contentH, 1.0));
+    return {
+      scale: s,
+      tx: padSide + (availW - contentW * s) / 2 - b.minX * s,
+      ty: padTop + (availH - contentH * s) / 2 - b.minY * s
+    };
+  };
+
+  const fitToView = () => {
+    const t = computeFitTransform();
+    state.scale = t.scale;
+    state.tx = t.tx;
+    state.ty = t.ty;
+    applyTransform();
+  };
+
+  const centerOnNode = (nodeId) => {
+    const el = nodeElMap.get(nodeId);
+    if (!el) return;
+    const rect = stageWrap.getBoundingClientRect();
+    const cx = el.offsetLeft + el.offsetWidth / 2;
+    const cy = el.offsetTop + el.offsetHeight / 2;
+    state.scale = clampScale(Math.max(state.scale, 0.9));
+    state.tx = rect.width / 2 - cx * state.scale;
+    state.ty = rect.height / 2 - cy * state.scale;
+    applyTransform();
+  };
+
+  // ============================================================================
+  // TRUE DUAL-LAYER SHARED-ELEMENT FLIP SPATIAL MORPH (0 blank flash, 60fps!)
+  // ============================================================================
+  const playSpatialMorph = ({ direction, heroSourceEl, onSwapDom, getHeroTargetEl, onDone }) => {
+    if (state.isTransitioning) return;
+    state.isTransitioning = true;
+
+    const stageRect = stageWrap.getBoundingClientRect();
+    const fromRect = heroSourceEl ? heroSourceEl.getBoundingClientRect() : null;
+    const oldTx = state.tx, oldTy = state.ty, oldScale = state.scale;
+
+    // 1. Visual Ghost of current chart (stays visible while zooming out -> ZERO blank flash!)
+    const ghost = canvasWorld.cloneNode(true);
+    ghost.removeAttribute("id");
+    ghost.querySelectorAll("[id]").forEach((el) => el.removeAttribute("id"));
+    ghost.className = "canvas-ghost";
+    ghost.style.transform = `translate(${oldTx}px, ${oldTy}px) scale(${oldScale})`;
+    stageWrap.appendChild(ghost);
+
+    // 2. Hero Morph Card (pixel-exact clone of clicked node that flies to its twin in target chart!)
+    let heroClone = null;
+    if (heroSourceEl && fromRect && fromRect.width > 10) {
+      heroClone = heroSourceEl.cloneNode(true);
+      heroClone.classList.add("hero-morph-card");
+      heroClone.style.position = "fixed";
+      heroClone.style.left = fromRect.left + "px";
+      heroClone.style.top = fromRect.top + "px";
+      heroClone.style.width = fromRect.width + "px";
+      heroClone.style.height = fromRect.height + "px";
+      heroClone.style.margin = "0";
+      heroClone.style.transform = "none";
+      document.body.appendChild(heroClone);
+      const ghostSrc = ghost.querySelector(`[data-id="${CSS.escape(heroSourceEl.dataset.id || "")}"]`);
+      if (ghostSrc) ghostSrc.style.opacity = "0";
+    }
+
+    // 3. Synchronously swap DOM & compute final layout of destination chart
+    onSwapDom();
+
+    // Force layout flush so getBoundingClientRect() of target is pixel-accurate!
+    void canvasWorld.offsetWidth;
+    const targetEl = getHeroTargetEl ? getHeroTargetEl() : null;
+    const toRect = targetEl ? targetEl.getBoundingClientRect() : null;
+    if (targetEl && heroClone && toRect && toRect.width > 10) {
+      targetEl.style.visibility = "hidden";
+    }
+
+    const pivotX = fromRect ? (fromRect.left + fromRect.width / 2 - stageRect.left) : stageRect.width / 2;
+    const pivotY = fromRect ? (fromRect.top + fromRect.height / 2 - stageRect.top) : stageRect.height / 2;
+    const targetPivotX = toRect ? (toRect.left + toRect.width / 2 - stageRect.left) : stageRect.width / 2;
+    const targetPivotY = toRect ? (toRect.top + toRect.height / 2 - stageRect.top) : stageRect.height / 2;
+
+    const isZoomIn = direction === "in";
+    const DUR = 420;
+    const EASE = "cubic-bezier(0.22, 1, 0.36, 1)";
+
+    // 4A. Animate OLD chart smoothly away (overlaps with new chart!)
+    const ghostFactor = isZoomIn ? 1.42 : 0.78;
+    const gEndScale = oldScale * ghostFactor;
+    const gEndTx = pivotX - (pivotX - oldTx) * ghostFactor;
+    const gEndTy = pivotY - (pivotY - oldTy) * ghostFactor;
+    const ghostAnim = ghost.animate([
+      { transform: `translate(${oldTx}px, ${oldTy}px) scale(${oldScale})`, opacity: 1, filter: "blur(0px)" },
+      { transform: `translate(${gEndTx}px, ${gEndTy}px) scale(${gEndScale})`, opacity: 0, filter: "blur(2px)" }
+    ], { duration: 300, easing: EASE, fill: "forwards" });
+
+    // 4B. Animate NEW chart smoothly in around the target anchor!
+    const enterFactor = isZoomIn ? 0.85 : 1.22;
+    const nStartScale = state.scale * enterFactor;
+    const nStartTx = targetPivotX - (targetPivotX - state.tx) * enterFactor;
+    const nStartTy = targetPivotY - (targetPivotY - state.ty) * enterFactor;
+    const worldAnim = canvasWorld.animate([
+      { transform: `translate(${nStartTx}px, ${nStartTy}px) scale(${nStartScale})`, opacity: 0 },
+      { transform: `translate(${state.tx}px, ${state.ty}px) scale(${state.scale})`, opacity: 1 }
+    ], { duration: DUR, easing: EASE, fill: "none" });
+
+    // 4C. Fly Hero Morph Card cleanly from fromRect -> toRect!
+    let heroAnim = null;
+    if (heroClone && fromRect && toRect && toRect.width > 10 && toRect.height > 10) {
+      const dx = toRect.left - fromRect.left;
+      const dy = toRect.top - fromRect.top;
+      const sx = toRect.width / fromRect.width;
+      const sy = toRect.height / fromRect.height;
+      heroClone.style.transformOrigin = "top left";
+      heroAnim = heroClone.animate([
+        { transform: "translate(0px, 0px) scale(1, 1)", boxShadow: "0 14px 34px rgba(124, 58, 237, 0.28)", opacity: 1 },
+        { transform: `translate(${dx}px, ${dy}px) scale(${sx}, ${sy})`, boxShadow: "0 8px 22px rgba(124, 58, 237, 0.20)", opacity: 0.98 }
+      ], { duration: DUR, easing: EASE, fill: "forwards" });
+    } else if (heroClone) {
+      heroAnim = heroClone.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, fill: "forwards" });
+    }
+
+    Promise.all([ghostAnim.finished, worldAnim.finished, heroAnim ? heroAnim.finished : Promise.resolve()])
+      .catch(() => {})
+      .finally(() => {
+        ghost.remove();
+        if (heroClone) heroClone.remove();
+        if (targetEl) targetEl.style.visibility = "";
+        state.isTransitioning = false;
+        if (onDone) onDone();
+      });
+  };
+
+  // --- Navigation Actions using FLIP Spatial Morph ---
+  const drillIntoLink = (link, sourceEl = null) => {
+    const targetFlow = getFlowById(link.toChart);
+    if (!targetFlow) return;
+    const heroSrc = sourceEl || nodeElMap.get(link.fromNode);
+
+    playSpatialMorph({
+      direction: "in",
+      heroSourceEl: heroSrc,
+      onSwapDom: () => {
+        state.navStack.push({
+          chartId: state.currentChartId,
+          activeOriginLinkId: state.activeOriginLinkId,
+          viaNodeId: link.fromNode,
+          viaLink: link,
+          savedView: { tx: state.tx, ty: state.ty, scale: state.scale }
+        });
+        state.currentChartId = link.toChart;
+        state.activeOriginLinkId = link.id;
+        state.selectedId = null;
+        renderTabs();
+        renderBreadcrumbs();
+        renderCurrentChartSync(true);
+        renderOverviewInspector();
+        if (!state.inspectorPinned) openInspector(false);
+      },
+      getHeroTargetEl: () => nodeElMap.get(`portal_in_${link.id}`) || nodeElMap.get(link.toNode),
+      onDone: () => {
+        const dstNodeEl = nodeElMap.get(link.toNode || targetFlow.defaultEntryNodeId);
+        if (dstNodeEl) {
+          dstNodeEl.classList.add(link.relation === "impact" ? "pulse-impact" : "pulse-target");
+          setTimeout(() => dstNodeEl.classList.remove("pulse-impact", "pulse-target"), 950);
+        }
+      }
+    });
+  };
+
+  const jumpBackToIncomingSource = (link, portalEl = null) => {
+    // If the link's fromChart is the top of navStack, pop cleanly; otherwise morph directly to fromChart!
+    const topIdx = state.navStack.length - 1;
+    if (topIdx >= 0 && state.navStack[topIdx].chartId === link.fromChart) {
+      zoomOutToDepth(topIdx, link.fromNode, portalEl);
+      return;
+    }
+    playSpatialMorph({
+      direction: "out",
+      heroSourceEl: portalEl || nodeElMap.get(`portal_in_${link.id}`),
+      onSwapDom: () => {
+        state.navStack = [];
+        state.currentChartId = link.fromChart;
+        state.activeOriginLinkId = null;
+        state.selectedId = null;
+        renderTabs();
+        renderBreadcrumbs();
+        renderCurrentChartSync(true);
+        renderOverviewInspector();
+      },
+      getHeroTargetEl: () => nodeElMap.get(link.fromNode),
+      onDone: () => {
+        const el = nodeElMap.get(link.fromNode);
+        if (el) {
+          el.classList.add("pulse-target");
+          setTimeout(() => el.classList.remove("pulse-target"), 900);
+        }
+      }
+    });
+  };
+
+  const zoomOutToDepth = (targetDepth, overrideTargetNodeId = null, customHeroEl = null) => {
+    if (state.navStack.length === 0 || targetDepth < 0 || targetDepth >= state.navStack.length) return;
+    const frame = state.navStack[targetDepth];
+    const heroSrc = customHeroEl || (state.activeOriginLinkId ? nodeElMap.get(`portal_in_${state.activeOriginLinkId}`) : null);
+
+    playSpatialMorph({
+      direction: "out",
+      heroSourceEl: heroSrc,
+      onSwapDom: () => {
+        state.navStack = state.navStack.slice(0, targetDepth);
+        state.currentChartId = frame.chartId;
+        state.activeOriginLinkId = frame.activeOriginLinkId || null;
+        state.selectedId = null;
+        renderTabs();
+        renderBreadcrumbs();
+        renderCurrentChartSync(false);
+        if (frame.savedView) {
+          state.tx = frame.savedView.tx;
+          state.ty = frame.savedView.ty;
+          state.scale = frame.savedView.scale;
+          applyTransform();
+        } else {
+          fitToView();
+        }
+        renderOverviewInspector();
+        if (!state.inspectorPinned) openInspector(false);
+      },
+      getHeroTargetEl: () => nodeElMap.get(overrideTargetNodeId || frame.viaNodeId),
+      onDone: () => {
+        const el = nodeElMap.get(overrideTargetNodeId || frame.viaNodeId);
+        if (el) {
+          el.classList.add("pulse-target");
+          setTimeout(() => el.classList.remove("pulse-target"), 900);
+        }
+      }
+    });
+  };
+
+  bcBackBtn.addEventListener("click", () => {
+    if (state.navStack.length > 0) zoomOutToDepth(state.navStack.length - 1);
+  });
+
+  const openChartDirectly = (chartId, focusNodeId = null) => {
+    state.navStack = [];
+    state.currentChartId = chartId;
+    const incoming = getChartIncomingLinks(chartId);
+    state.activeOriginLinkId = incoming[0]?.id || null;
+    state.selectedId = focusNodeId;
+    renderTabs();
+    renderBreadcrumbs();
+    renderCurrentChartSync(true);
+    if (focusNodeId) selectNode(focusNodeId, true);
+    else {
+      renderOverviewInspector();
+      if (!state.inspectorPinned) openInspector(false);
+    }
+  };
+
+  // --- Edge Geometry & Drawing ---
+  const getPortPoint = (el, port) => {
+    const x = el.offsetLeft, y = el.offsetTop, w = el.offsetWidth, h = el.offsetHeight;
+    if (port === "top") return [x + w / 2, y];
+    if (port === "bottom") return [x + w / 2, y + h];
+    if (port === "left") return [x, y + h / 2];
+    if (port === "right") return [x + w, y + h / 2];
+    return [x + w / 2, y + h / 2];
+  };
+
+  const buildRoundedPolyline = (pts, radius = 12) => {
+    if (pts.length < 2) return "";
+    const clean = [pts[0]];
+    for (let i = 1; i < pts.length; i++) {
+      const prev = clean[clean.length - 1];
+      if (Math.hypot(pts[i][0] - prev[0], pts[i][1] - prev[1]) > 0.5) clean.push(pts[i]);
+    }
+    if (clean.length === 2) return `M ${clean[0][0]} ${clean[0][1]} L ${clean[1][0]} ${clean[1][1]}`;
+    let d = `M ${clean[0][0]} ${clean[0][1]}`;
+    for (let i = 1; i < clean.length - 1; i++) {
+      const p0 = clean[i - 1], p1 = clean[i], p2 = clean[i + 1];
+      const v1x = p1[0] - p0[0], v1y = p1[1] - p0[1];
+      const v2x = p2[0] - p1[0], v2y = p2[1] - p1[1];
+      const len1 = Math.hypot(v1x, v1y), len2 = Math.hypot(v2x, v2y);
+      const r = Math.min(radius, len1 / 2, len2 / 2);
+      const ax = p1[0] - (v1x / len1) * r, ay = p1[1] - (v1y / len1) * r;
+      const bx = p1[0] + (v2x / len2) * r, by = p1[1] + (v2y / len2) * r;
+      d += ` L ${ax} ${ay} Q ${p1[0]} ${p1[1]} ${bx} ${by}`;
+    }
+    const last = clean[clean.length - 1];
+    return d + ` L ${last[0]} ${last[1]}`;
+  };
+
+  const computeEdgePoints = (fromEl, toEl, edge) => {
+    const fp = edge.fromPort || "bottom";
+    const tp = edge.toPort || "top";
+    const p1 = getPortPoint(fromEl, fp);
+    const p2 = getPortPoint(toEl, tp);
+    if (edge.via && edge.via.length) return [p1, ...edge.via, p2];
+    if ((fp === "bottom" && tp === "top") || (fp === "top" && tp === "bottom")) {
+      if (Math.abs(p1[0] - p2[0]) < 2) return [p1, p2];
+      const midY = (p1[1] + p2[1]) / 2;
+      return [p1, [p1[0], midY], [p2[0], midY], p2];
+    }
+    if ((fp === "right" && tp === "left") || (fp === "left" && tp === "right")) {
+      if (Math.abs(p1[1] - p2[1]) < 2) return [p1, p2];
+      const midX = (p1[0] + p2[0]) / 2;
+      return [p1, [midX, p1[1]], [midX, p2[1]], p2];
+    }
+    if (fp === "right" || fp === "left") return [p1, [p2[0], p1[1]], p2];
+    return [p1, [p1[0], p2[1]], p2];
+  };
+
+  const getPolylineMidpoint = (pts) => {
+    let total = 0;
+    const segs = [];
+    for (let i = 0; i < pts.length - 1; i++) {
+      const len = Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]);
+      segs.push({ a: pts[i], b: pts[i + 1], len });
+      total += len;
+    }
+    let half = total / 2;
+    for (const s of segs) {
+      if (half <= s.len || s === segs[segs.length - 1]) {
+        const t = s.len ? half / s.len : 0;
+        return [s.a[0] + (s.b[0] - s.a[0]) * t, s.a[1] + (s.b[1] - s.a[1]) * t];
+      }
+      half -= s.len;
+    }
+    return pts[0];
+  };
+
+  const drawEdges = (extraEdges = [], metaArcs = []) => {
+    const flow = getFlowById(state.currentChartId);
+    const ns = "http://www.w3.org/2000/svg";
+    edgesSvg.innerHTML = "";
+    edgeRefs = [];
+    if (!flow) return;
+
+    const defs = document.createElementNS(ns, "defs");
+    [
+      ["default", "var(--edge-default)"],
+      ["yes", "var(--edge-yes)"],
+      ["no", "var(--edge-no)"],
+      ["err", "var(--edge-no)"],
+      ["db", "var(--edge-db)"],
+      ["async", "var(--edge-async)"],
+      ["portal", "var(--edge-portal)"],
+      ["portal-soft", "var(--edge-portal)"],
+      ["impact", "var(--edge-impact)"],
+      ["read", "var(--edge-read)"],
+      ["meta-shared", "var(--edge-portal)"],
+      ["meta-impact", "var(--edge-impact)"]
+    ].forEach(([id, color]) => {
+      const m = document.createElementNS(ns, "marker");
+      m.setAttribute("id", "arrow-" + id);
+      m.setAttribute("viewBox", "0 0 10 10");
+      m.setAttribute("refX", "8.5");
+      m.setAttribute("refY", "5");
+      m.setAttribute("markerWidth", "6.5");
+      m.setAttribute("markerHeight", "6.5");
+      m.setAttribute("orient", "auto-start-reverse");
+      const path = document.createElementNS(ns, "path");
+      path.setAttribute("d", "M 1 1.5 L 9 5 L 1 8.5 z");
+      path.setAttribute("fill", color);
+      m.appendChild(path);
+      defs.appendChild(m);
+    });
+    edgesSvg.appendChild(defs);
+
+    const edgesGroup = document.createElementNS(ns, "g");
+    const labelsGroup = document.createElementNS(ns, "g");
+    edgesSvg.appendChild(edgesGroup);
+    edgesSvg.appendChild(labelsGroup);
+
+    const appendLabel = (mx, my, text, kind) => {
+      const labelG = document.createElementNS(ns, "g");
+      labelG.setAttribute("class", `edge-label-g kind-${kind}`);
+      const txt = document.createElementNS(ns, "text");
+      txt.setAttribute("x", mx);
+      txt.setAttribute("y", my);
+      txt.setAttribute("class", "edge-label-text");
+      txt.textContent = text;
+      const rect = document.createElementNS(ns, "rect");
+      rect.setAttribute("class", "edge-label-bg");
+      labelG.appendChild(rect);
+      labelG.appendChild(txt);
+      labelsGroup.appendChild(labelG);
+      const approxW = Math.max(44, text.length * 6.0 + 16);
+      rect.setAttribute("x", mx - approxW / 2);
+      rect.setAttribute("y", my - 10);
+      rect.setAttribute("width", approxW);
+      rect.setAttribute("height", 20);
+      try {
+        const bbox = txt.getBBox();
+        if (bbox && bbox.width > 0) {
+          rect.setAttribute("x", bbox.x - 7);
+          rect.setAttribute("y", bbox.y - 3);
+          rect.setAttribute("width", bbox.width + 14);
+          rect.setAttribute("height", bbox.height + 6);
+        }
+      } catch {}
+      return labelG;
+    };
+
+    // 1. Standard & Portal edges
+    [...(flow.edges || []), ...extraEdges].forEach((edge) => {
+      const fromEl = nodeElMap.get(edge.from);
+      const toEl = nodeElMap.get(edge.to);
+      if (!fromEl || !toEl) return;
+      const pts = computeEdgePoints(fromEl, toEl, edge);
+      const d = buildRoundedPolyline(pts, 12);
+      const kind = edge.kind || "default";
+      const path = document.createElementNS(ns, "path");
+      path.setAttribute("d", d);
+      path.setAttribute("class", `edge-path kind-${kind}`);
+      path.setAttribute("marker-end", `url(#arrow-${kind})`);
+      edgesGroup.appendChild(path);
+
+      let labelG = null;
+      if (edge.label) {
+        const [mx, my] = edge.labelPoint || getPolylineMidpoint(pts);
+        labelG = appendLabel(mx, my, edge.label, kind);
+      }
+      edgeRefs.push({ edge, path, labelG });
+    });
+
+    // 2. Meta Cross-Chart Relationship Arcs on Main
+    metaArcs.forEach((arc) => {
+      const path = document.createElementNS(ns, "path");
+      path.setAttribute("d", arc.d);
+      path.setAttribute("class", `edge-path kind-${arc.kind} is-meta-arc`);
+      if (arc.arrowBoth) {
+        path.setAttribute("marker-start", `url(#arrow-${arc.kind})`);
+        path.setAttribute("marker-end", `url(#arrow-${arc.kind})`);
+      } else {
+        path.setAttribute("marker-end", `url(#arrow-${arc.kind})`);
+      }
+      edgesGroup.appendChild(path);
+      const labelG = appendLabel(arc.lx, arc.ly, arc.label, arc.kind);
+      labelG.classList.add("is-meta-arc");
+      edgeRefs.push({ edge: { from: arc.from, to: arc.to, kind: arc.kind }, path, labelG });
+    });
+  };
+
+  // --- Layout Groups + Dynamic Portal Dock Frames ---
+  const layoutGroups = (extraDocks = []) => {
+    const flow = getFlowById(state.currentChartId);
+    groupsLayer.innerHTML = "";
+    groupElList = [];
+    if (!flow) return;
+
+    const allGroups = [...(flow.groups || []), ...extraDocks];
+    allGroups.forEach((g) => {
+      let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+      (g.nodeIds || []).forEach((id) => {
+        const el = nodeElMap.get(id);
+        if (!el) return;
+        minX = Math.min(minX, el.offsetLeft);
+        minY = Math.min(minY, el.offsetTop);
+        maxX = Math.max(maxX, el.offsetLeft + el.offsetWidth);
+        maxY = Math.max(maxY, el.offsetTop + el.offsetHeight);
+      });
+      if (!isFinite(minX)) return;
+      const padX = g.padX ?? 22, padTop = g.padTop ?? 34, padBottom = g.padBottom ?? 22;
+      const div = document.createElement("div");
+      div.className = "fc-group" + (g.dockClass ? " " + g.dockClass : "");
+      div.style.left = (minX - padX) + "px";
+      div.style.top = (minY - padTop) + "px";
+      div.style.width = ((maxX - minX) + padX * 2) + "px";
+      div.style.height = ((maxY - minY) + padTop + padBottom) + "px";
+      div.innerHTML = `<span class="fc-group-label">${esc(g.label)}</span>`;
+      groupsLayer.appendChild(div);
+      groupElList.push(div);
+    });
+  };
+
+  // --- Compute Cross-Chart Meta Info for Main ---
+  const getMainPeerHighlights = (nodeId) => {
+    const sharedPeers = new Set();
+    const impactedPeers = new Set();
+    const myLinks = getOutgoingLinks("main", nodeId).filter((l) => l.relation === "drill");
+    const myCharts = myLinks.map((l) => l.toChart);
+
+    // 1. Find sibling nodes on Main that share any of myCharts!
+    myCharts.forEach((cid) => {
+      allLinks.filter((l) => l.fromChart === "main" && l.toChart === cid && l.fromNode !== nodeId)
+        .forEach((l) => sharedPeers.add(l.fromNode));
+      // 2. Find other charts that myCharts IMPACT, then highlight their owner nodes on Main!
+      allLinks.filter((l) => l.fromChart === cid && l.relation === "impact").forEach((imp) => {
+        allLinks.filter((ml) => ml.fromChart === "main" && ml.toChart === imp.toChart)
+          .forEach((ml) => impactedPeers.add(ml.fromNode));
+      });
+    });
+    return { sharedPeers, impactedPeers };
+  };
+
+  // --- Render Current Chart Synchronously (critical for exact FLIP bounding rects!) ---
+  const renderCurrentChartSync = (shouldFit = true) => {
+    const flow = getFlowById(state.currentChartId);
+    if (!flow) return;
+
+    nodesLayer.innerHTML = "";
+    nodeElMap.clear();
+
+    // 1. Render all internal nodes of this chart
+    (flow.nodes || []).forEach((n) => {
+      const outLinks = getOutgoingLinks(flow.id, n.id);
+      const drillLinks = outLinks.filter((l) => l.relation === "drill");
+      const hasAnyLink = outLinks.length > 0;
+      const el = document.createElement("div");
+      el.className = `fc-node type-${n.type || "process"}${hasAnyLink ? " has-subchart" : ""}`;
+      el.style.left = n.x + "px";
+      el.style.top = n.y + "px";
+      if (n.w) el.style.width = n.w + "px";
+      el.dataset.id = n.id;
+
+      // Build signature sub-chart pills & cross-relation micro-tags
+      let subBarHtml = "";
+      if (hasAnyLink) {
+        const pills = outLinks.map((l) => {
+          const tf = getFlowById(l.toChart);
+          if (!tf) return "";
+          const sigCls = l.relation === "impact" ? "sig-orange" : (tf.colorSig === "cyan" ? "sig-cyan" : tf.colorSig === "orange" ? "sig-orange" : "sig-purple");
+          const prefix = l.relation === "impact" ? "⚡ Tác động" : l.relation === "read" ? "🔗 Đọc" : "↳ Mở";
+          return `<span class="chart-pill ${sigCls}" data-open-link="${esc(l.id)}">${prefix} Chart ${esc(tf.num)} ↗</span>`;
+        }).join("");
+
+        // On Main, show helpful micro-tags: "Chung 2 node" or "⚡ tác động A1, B1"
+        let microHtml = "";
+        if (flow.id === "main" && drillLinks.length === 1) {
+          const cid = drillLinks[0].toChart;
+          const sameChartOnMain = allLinks.filter((l) => l.fromChart === "main" && l.toChart === cid).length;
+          if (sameChartOnMain > 1) {
+            microHtml += `<span class="micro-tag is-shared">Chung ${sameChartOnMain} node</span>`;
+          }
+          const impacts = [...new Set(allLinks.filter((l) => l.fromChart === cid && l.relation === "impact").map((l) => getFlowById(l.toChart)?.num).filter(Boolean))];
+          if (impacts.length) {
+            microHtml += `<span class="micro-tag is-impact">⚡ ảnh hưởng ${esc(impacts.join(", "))}</span>`;
+          }
+        }
+        subBarHtml = `<div class="node-subchart-bar">${pills}${microHtml}</div>`;
+      }
+
+      const quickInfoBtn = `<button class="node-quick-detail" data-quick-detail="${esc(n.id)}" title="Xem chi tiết ô này">i</button>`;
+
+      if (Array.isArray(n.columns) && n.columns.length) {
+        el.classList.add("has-columns");
+        const rowsHtml = n.columns.map((c) => {
+          const k = (c.key || "").toUpperCase();
+          const kCls = k === "PK" ? "k-pk" : k === "FK" ? "k-fk" : "k-none";
+          return `<div class="er-row"><span class="er-key ${kCls}">${k || "•"}</span><span class="er-name">${esc(c.name)}</span><span class="er-type">${esc(c.type)}</span></div>`;
+        }).join("");
+        el.innerHTML = `
+          ${quickInfoBtn}
+          <div class="er-inner">
+            <div class="er-head">
+              <div class="node-top"><span class="node-tag">${esc(n.tag || "TABLE")}</span><span class="node-step">${esc(n.step || "")}</span></div>
+              <div class="node-title">${esc(n.title)}</div>
+              ${n.sub ? `<div class="node-sub">${n.sub}</div>` : ""}
+            </div>
+            <div class="er-cols">${rowsHtml}</div>
+            ${subBarHtml}
+          </div>
+        `;
+      } else {
+        el.innerHTML = `
+          ${quickInfoBtn}
+          <div class="node-top"><span class="node-tag">${esc(n.tag || "STEP")}</span><span class="node-step">${esc(n.step || "")}</span></div>
+          <div class="node-title">${esc(n.title)}</div>
+          <div class="node-sub">${n.sub || ""}</div>
+          ${subBarHtml}
+        `;
+      }
+
+      // Hover peer highlight on Main (hover Node A -> Node D glows! hover Node C -> Node A & B glow!)
+      if (flow.id === "main") {
+        el.addEventListener("mouseenter", () => {
+          const { sharedPeers, impactedPeers } = getMainPeerHighlights(n.id);
+          sharedPeers.forEach((pid) => nodeElMap.get(pid)?.classList.add("peer-glow-shared"));
+          impactedPeers.forEach((pid) => nodeElMap.get(pid)?.classList.add("peer-glow-impact"));
+        });
+        el.addEventListener("mouseleave", () => {
+          nodeElMap.forEach((nel) => nel.classList.remove("peer-glow-shared", "peer-glow-impact"));
+        });
+      }
+
+      el.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        if (state.panMoved) return;
+        if (ev.target.closest("[data-quick-detail]")) { selectNode(n.id, false); return; }
+        const pill = ev.target.closest("[data-open-link]");
+        if (pill) {
+          const lnk = allLinks.find((l) => l.id === pill.dataset.openLink);
+          if (lnk) drillIntoLink(lnk, el);
+          return;
+        }
+        if (state.clickMode === "subchart" && outLinks.length > 0) {
+          drillIntoLink(outLinks[0], el);
+        } else {
+          selectNode(n.id, false);
+          if (state.clickMode === "subchart" && outLinks.length === 0) {
+            showToast("Ô này là node lá — đã mở Chi tiết (bạn có thể bấm '+ Nối tới Chart khác' để gắn link!)");
+          }
+        }
+      });
+
+      el.addEventListener("dblclick", (ev) => {
+        ev.stopPropagation();
+        if (outLinks.length > 0) drillIntoLink(outLinks[0], el);
+      });
+
+      nodesLayer.appendChild(el);
+      nodeElMap.set(n.id, el);
+    });
+
+    // Measure internal chart bounding box
+    const internalMinX = Math.min(...flow.nodes.map((n) => n.x));
+    const internalMaxX = Math.max(...flow.nodes.map((n) => n.x + (nodeElMap.get(n.id)?.offsetWidth || n.w || 256)));
+    const internalMinY = Math.min(...flow.nodes.map((n) => n.y));
+    const internalMaxY = Math.max(...flow.nodes.map((n) => n.y + (nodeElMap.get(n.id)?.offsetHeight || 110)));
+    const internalMidY = (internalMinY + internalMaxY) / 2;
+
+    const extraEdges = [];
+    const extraDocks = [];
+    const metaArcs = [];
+
+    // 2. LEFT PORTAL DOCK (For Sub-Charts: show ALL incoming callers side-by-side vertically — e.g. BOTH Node A & Node D + C1 impact!)
+    if (flow.id !== "main") {
+      const incoming = getChartIncomingLinks(flow.id);
+      if (incoming.length > 0) {
+        // Sort so drill callers come first, then read/impact
+        const sortedIn = [...incoming].sort((a, b) => {
+          const ord = { drill: 0, read: 1, impact: 2 };
+          return (ord[a.relation] ?? 9) - (ord[b.relation] ?? 9);
+        });
+        const portalW = 264;
+        const horizGap = 210;
+        const leftX = internalMinX - portalW - horizGap;
+        const portalEls = [];
+        const leftPortalIds = [];
+
+        sortedIn.forEach((lnk) => {
+          const srcFlow = getFlowById(lnk.fromChart);
+          const srcNode = getNodeInFlow(lnk.fromChart, lnk.fromNode);
+          if (!srcFlow || !srcNode) return;
+          const pid = `portal_in_${lnk.id}`;
+          const isActive = state.activeOriginLinkId === lnk.id;
+          const isImpact = lnk.relation === "impact";
+          const isRead = lnk.relation === "read";
+
+          const pel = document.createElement("div");
+          pel.className = `fc-node type-${srcNode.type || "entry"} is-portal-in`
+            + (isActive ? " is-active-origin" : "")
+            + (isImpact ? " is-portal-impact" : "")
+            + (isRead ? " is-portal-read" : "");
+          pel.style.width = portalW + "px";
+          pel.dataset.id = pid;
+
+          const headCls = isImpact ? "ph-impact" : isRead ? "ph-read" : (isActive ? "ph-active" : "ph-sibling");
+          const headTitle = isImpact
+            ? `⚡ TÁC ĐỘNG TỪ CHART ${srcFlow.num}`
+            : isRead
+            ? `🔗 THAM CHIẾU TỪ CHART ${srcFlow.num}`
+            : isActive
+            ? `★ ĐANG MỞ TỪ ${srcFlow.num}`
+            : `CÙNG VÀO ${flow.num} (TỪ ${srcFlow.num})`;
+
+          pel.innerHTML = `
+            <div class="portal-head ${headCls}">
+              <span>${esc(headTitle)}</span>
+              <button class="portal-mini-btn" data-jump-back="${esc(lnk.id)}">← Về ${esc(srcFlow.num)}</button>
+            </div>
+            <div class="node-top">
+              <span class="node-tag">${esc(srcNode.tag || srcNode.step || "SOURCE")}</span>
+              <span class="node-step">${esc(srcFlow.num)}</span>
+            </div>
+            <div class="node-title">${esc(srcNode.title)}</div>
+            <div class="node-sub">${srcNode.sub || ""}</div>
+            ${!isActive && !isImpact && !isRead ? `<div class="portal-foot" style="color:var(--portal)"><span>Node anh em dùng chung ${esc(flow.num)}</span><span>↗</span></div>` : ""}
+          `;
+
+          pel.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            if (state.panMoved) return;
+            if (ev.target.closest("[data-jump-back]") || state.clickMode === "subchart") {
+              jumpBackToIncomingSource(lnk, pel);
+            } else {
+              // In Detail mode, highlight this caller as active origin & show its details!
+              state.activeOriginLinkId = lnk.id;
+              renderCurrentChartSync(false);
+              state.selectedId = pid;
+              openInspector(true);
+              updateSelectionStyles();
+              renderNodeInspector(srcNode, srcFlow.id, true);
+            }
+          });
+
+          nodesLayer.appendChild(pel);
+          nodeElMap.set(pid, pel);
+          portalEls.push({ pel, lnk, pid, h: pel.offsetHeight || 130 });
+          leftPortalIds.push(pid);
+        });
+
+        // Vertically stack all left portals neatly centered against the chart!
+        const gapY = 24;
+        const totalStackH = portalEls.reduce((acc, p) => acc + p.h, 0) + Math.max(0, portalEls.length - 1) * gapY;
+        let curY = Math.round(internalMidY - totalStackH / 2);
+
+        portalEls.forEach(({ pel, lnk, pid, h }, idx) => {
+          pel.style.left = leftX + "px";
+          pel.style.top = curY + "px";
+
+          const targetId = lnk.toNode || flow.defaultEntryNodeId || flow.nodes[0]?.id;
+          const targetEl = nodeElMap.get(targetId);
+          if (targetEl) {
+            const isImpact = lnk.relation === "impact";
+            const isRead = lnk.relation === "read";
+            const isActive = state.activeOriginLinkId === lnk.id;
+            const kind = isImpact ? "impact" : isRead ? "read" : (isActive ? "portal" : "portal-soft");
+
+            // Spread elbow X slightly per portal so parallel arrows never stack on top of each other!
+            const midX = leftX + portalW + 52 + idx * 14;
+            const startY = curY + h / 2;
+            const endY = targetEl.offsetTop + targetEl.offsetHeight / 2;
+            const via = Math.abs(startY - endY) < 4 ? null : [[midX, startY], [midX, endY]];
+
+            extraEdges.push({
+              from: pid,
+              to: targetId,
+              fromPort: "right",
+              toPort: "left",
+              via,
+              label: lnk.label,
+              labelPoint: [leftX + portalW + horizGap / 2, startY],
+              kind
+            });
+          }
+          curY += h + gapY;
+        });
+
+        const drillCount = sortedIn.filter((l) => l.relation === "drill").length;
+        const impCount = sortedIn.filter((l) => l.relation === "impact").length;
+        const dockTitle = `Cổng vào ${flow.num} (${drillCount} nguồn chính${impCount ? ` · ${impCount} tác động` : ""})`;
+        extraDocks.push({ label: dockTitle, nodeIds: leftPortalIds, dockClass: "dock-in", padX: 20, padTop: 34, padBottom: 20 });
+      }
+
+      // 3. RIGHT PORTAL DOCK (Outgoing Cross-Chart Impacts & References — e.g. C1 ⚡→ A1 & B1!)
+      const outgoing = getChartOutgoingLinks(flow.id);
+      if (outgoing.length > 0) {
+        const portalW = 272;
+        const horizGap = 225;
+        const rightX = internalMaxX + horizGap;
+        const outEls = [];
+        const rightPortalIds = [];
+
+        outgoing.forEach((lnk) => {
+          const dstFlow = getFlowById(lnk.toChart);
+          const dstNode = getNodeInFlow(lnk.toChart, lnk.toNode || dstFlow?.defaultEntryNodeId);
+          if (!dstFlow) return;
+          const pid = `portal_out_${lnk.id}`;
+          const isImpact = lnk.relation === "impact";
+          const isRead = lnk.relation === "read";
+
+          const pel = document.createElement("div");
+          pel.className = `fc-node is-portal-out ${isImpact ? "is-portal-impact" : isRead ? "is-portal-read" : "is-portal-in"}`;
+          pel.style.width = portalW + "px";
+          pel.dataset.id = pid;
+
+          const headCls = isImpact ? "ph-impact" : isRead ? "ph-read" : "ph-active";
+          const headText = isImpact
+            ? `⚡ TÁC ĐỘNG SANG CHART ${dstFlow.num}`
+            : isRead
+            ? `🔗 ĐỌC TỪ CHART ${dstFlow.num}`
+            : `↳ MỞ CHART ${dstFlow.num}`;
+
+          pel.innerHTML = `
+            <div class="portal-head ${headCls}">
+              <span>${esc(headText)}</span>
+              <button class="portal-mini-btn" data-go-target="${esc(lnk.id)}">Mở ${esc(dstFlow.num)} ↗</button>
+            </div>
+            <div class="node-top">
+              <span class="node-tag">CHART ${esc(dstFlow.num)}</span>
+              <span class="node-step">${esc(dstNode?.step || "")}</span>
+            </div>
+            <div class="node-title">${esc(dstNode ? dstNode.title : dstFlow.title)}</div>
+            <div class="node-sub">${esc(lnk.label || dstFlow.subtitle || "")}</div>
+            <div class="portal-foot" style="color:${isImpact ? "var(--impact)" : isRead ? "var(--read)" : "var(--portal)"}">
+              <span>Bấm để FLIP bay sang Chart ${esc(dstFlow.num)}</span>
+              <span>→</span>
+            </div>
+          `;
+
+          pel.addEventListener("click", (ev) => {
+            ev.stopPropagation();
+            if (state.panMoved) return;
+            drillIntoLink(lnk, pel);
+          });
+
+          nodesLayer.appendChild(pel);
+          nodeElMap.set(pid, pel);
+          outEls.push({ pel, lnk, pid, h: pel.offsetHeight || 132 });
+          rightPortalIds.push(pid);
+        });
+
+        const gapY = 26;
+        const totalStackH = outEls.reduce((acc, p) => acc + p.h, 0) + Math.max(0, outEls.length - 1) * gapY;
+        let curY = Math.round(internalMidY - totalStackH / 2);
+
+        outEls.forEach(({ pel, lnk, pid, h }) => {
+          pel.style.left = rightX + "px";
+          pel.style.top = curY + "px";
+
+          const srcEl = nodeElMap.get(lnk.fromNode);
+          if (srcEl) {
+            const kind = lnk.relation === "impact" ? "impact" : lnk.relation === "read" ? "read" : "portal";
+            const srcY = srcEl.offsetTop + srcEl.offsetHeight / 2;
+            const dstY = curY + h / 2;
+            const midX = internalMaxX + horizGap / 2;
+            const via = Math.abs(srcY - dstY) < 4 ? null : [[midX, srcY], [midX, dstY]];
+            extraEdges.push({
+              from: lnk.fromNode,
+              to: pid,
+              fromPort: "right",
+              toPort: "left",
+              via,
+              label: lnk.label,
+              labelPoint: [midX, (srcY + dstY) / 2],
+              kind
+            });
+          }
+          curY += h + gapY;
+        });
+
+        extraDocks.push({
+          label: `Tác động / Liên kết sang Chart khác (${outEls.length})`,
+          nodeIds: rightPortalIds,
+          dockClass: "dock-out",
+          padX: 20,
+          padTop: 34,
+          padBottom: 20
+        });
+      }
+    }
+
+    // 4. META CROSS-RELATION ARCS ON MAIN (Always rendered once; toggled via zero-reflow CSS opacity!)
+    if (flow.id === "main") {
+      // A) Shared Chart Arcs between any 2 Main nodes pointing to the same sub-chart!
+      const byTarget = new Map();
+      allLinks.filter((l) => l.fromChart === "main" && l.relation === "drill").forEach((l) => {
+        if (!byTarget.has(l.toChart)) byTarget.set(l.toChart, []);
+        byTarget.get(l.toChart).push(l.fromNode);
+      });
+      byTarget.forEach((nodeIds, cid) => {
+        if (nodeIds.length < 2) return;
+        const aEl = nodeElMap.get(nodeIds[0]);
+        const bEl = nodeElMap.get(nodeIds[1]);
+        const cf = getFlowById(cid);
+        if (!aEl || !bEl || !cf) return;
+        const [x1, y1] = getPortPoint(aEl, "left");
+        const [x2, y2] = getPortPoint(bEl, "left");
+        const cx = Math.min(x1, x2) - 82;
+        metaArcs.push({
+          from: nodeIds[0],
+          to: nodeIds[1],
+          kind: "meta-shared",
+          arrowBoth: true,
+          d: `M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`,
+          lx: cx - 10,
+          ly: (y1 + y2) / 2,
+          label: `🔗 Chung Chart ${cf.num}`
+        });
+      });
+
+      // B) Impact Arcs between Main nodes (nested rainbow order: shorter span inside, longer span outside -> zero crossing!)
+      const rawImpacts = [];
+      allLinks.filter((l) => l.relation === "impact").forEach((imp) => {
+        const srcOwner = allLinks.find((l) => l.fromChart === "main" && l.toChart === imp.fromChart);
+        const dstOwner = allLinks.find((l) => l.fromChart === "main" && l.toChart === imp.toChart);
+        if (!srcOwner || !dstOwner || srcOwner.fromNode === dstOwner.fromNode) return;
+        const sEl = nodeElMap.get(srcOwner.fromNode);
+        const dEl = nodeElMap.get(dstOwner.fromNode);
+        const sf = getFlowById(imp.fromChart);
+        const df = getFlowById(imp.toChart);
+        if (!sEl || !dEl || !sf || !df) return;
+        const [sx, sy] = getPortPoint(sEl, "top");
+        const [dx, dy] = getPortPoint(dEl, "top");
+        rawImpacts.push({ srcNode: srcOwner.fromNode, dstNode: dstOwner.fromNode, sx, sy, dx, dy, sf, df, span: Math.abs(sx - dx) });
+      });
+      rawImpacts.sort((a, b) => a.span - b.span);
+      rawImpacts.forEach((it, tier) => {
+        const archY = Math.min(it.sy, it.dy) - 82 - tier * 54;
+        metaArcs.push({
+          from: it.srcNode,
+          to: it.dstNode,
+          kind: "meta-impact",
+          arrowBoth: false,
+          d: `M ${it.sx} ${it.sy} C ${it.sx} ${archY}, ${it.dx} ${archY}, ${it.dx} ${it.dy}`,
+          lx: (it.sx + it.dx) / 2,
+          ly: archY + 14,
+          label: `⚡ ${it.sf.num} tác động ${it.df.num}`
+        });
+      });
+    }
+
+    layoutGroups(extraDocks);
+    drawEdges(extraEdges, metaArcs);
+    updateSelectionStyles();
+    if (shouldFit) fitToView();
+  };
+
+  // --- Selection & Inspector ---
+  const updateSelectionStyles = () => {
+    const sel = state.selectedId;
+    stageWrap.classList.toggle("has-selection", Boolean(sel));
+    const neighbors = new Set();
+    edgeRefs.forEach(({ edge, path, labelG }) => {
+      const active = sel && (edge.from === sel || edge.to === sel);
+      path.classList.toggle("is-active", Boolean(active));
+      if (labelG) labelG.classList.toggle("is-active", Boolean(active));
+      if (active) { neighbors.add(edge.from); neighbors.add(edge.to); }
+    });
+    nodeElMap.forEach((el, id) => {
+      el.classList.toggle("is-selected", id === sel);
+      el.classList.toggle("is-neighbor", Boolean(sel && id !== sel && neighbors.has(id)));
+    });
+  };
+
+  const openInspector = (open) => {
+    state.inspectorOpen = open;
+    inspector.classList.toggle("collapsed", !open);
+    $("toggleInspectorBtn")?.classList.toggle("btn-pinned", state.inspectorPinned);
+  };
+
+  const renderOverviewInspector = () => {
+    const flow = getFlowById(state.currentChartId);
+    if (!flow) return;
+    inspectorHeadContent.innerHTML = `
+      <div class="inspector-badges"><span class="badge portal-badge">Chart ${esc(flow.num)}</span><span class="badge">${flow.nodes.length} ô nội bộ</span></div>
+      <h2 class="inspector-title">${esc(flow.title)}</h2>
+    `;
+    inspectorBody.innerHTML = `
+      <div class="sec-block">
+        <h3>Tổng quan</h3>
+        <p>${esc(flow.overview || flow.subtitle)}</p>
+      </div>
+      <div class="sec-block">
+        <h3>Thử nhanh 3 điểm cải tiến ở bản v2</h3>
+        <ul class="detail-list">
+          <li><strong>Nhiều node chung 1 Chart:</strong> Vào <strong>Chart A1</strong> từ Node A hoặc Node D → cột trái hiển thị <strong>cả 2 node</strong> cùng dẫn mũi tên vào <code>A1.1</code>.</li>
+          <li><strong>Tác động chéo giữa các Sub-Chart:</strong> Vào <strong>Chart C1</strong> → cột phải hiện 2 thẻ cam <strong>⚡ Tác động sang Chart A1 &amp; B1</strong>. Bấm trực tiếp thẻ đó để bay sang đúng ô bị tác động!</li>
+          <li><strong>FLIP Spatial Zoom:</strong> Khi bấm zoom in/out, chính node được bấm sẽ <strong>bay mượt (morph)</strong> sang vị trí tương ứng ở chart đích mà không bị chớp trắng.</li>
+        </ul>
+      </div>
+    `;
+  };
+
+  const renderNodeInspector = (node, flowId = state.currentChartId, isPortalPreview = false) => {
+    const flow = getFlowById(flowId);
+    if (!flow || !node) return;
+    const outLinks = getOutgoingLinks(flowId, node.id);
+
+    inspectorHeadContent.innerHTML = `
+      <div class="inspector-badges">
+        ${isPortalPreview ? `<span class="badge portal-badge">Từ Chart ${esc(flow.num)}</span>` : `<span class="badge">Chart ${esc(flow.num)}</span>`}
+        ${node.step ? `<span class="badge">${esc(node.step)}</span>` : ""}
+      </div>
+      <h2 class="inspector-title">${esc(node.title)}</h2>
+    `;
+
+    let html = `
+      <div class="sec-block">
+        <h3>
+          <span>🔗 Liên kết sang Chart khác (${outLinks.length})</span>
+          <button id="toggleLinkBuilderBtn" class="btn btn-portal" style="padding:2px 8px;font-size:11px">+ Nối tới Chart khác</button>
+        </h3>
+        <div id="linkBuilderBox" class="link-builder hidden">
+          <div class="lb-row">
+            <label class="lb-label">Loại quan hệ:</label>
+            <select id="lbRel" class="lb-select">
+              <option value="drill">↳ Mở Sub-Chart (Drill-down / Dùng chung)</option>
+              <option value="impact">⚡ Tác động / Thay đổi dữ liệu sang Chart khác</option>
+              <option value="read">🔗 Đọc / Tham chiếu chéo</option>
+            </select>
+          </div>
+          <div class="lb-row">
+            <label class="lb-label">Chart đích:</label>
+            <select id="lbTargetChart" class="lb-select">
+              ${window.FLOWS.filter((f) => f.id !== flowId).map((f) => `<option value="${esc(f.id)}">${esc(f.num)} — ${esc(f.title)}</option>`).join("")}
+            </select>
+          </div>
+          <div class="lb-row">
+            <label class="lb-label">Ô đích trong Chart đó:</label>
+            <select id="lbTargetNode" class="lb-select"></select>
+          </div>
+          <div class="lb-row">
+            <label class="lb-label">Nhãn mô tả:</label>
+            <input id="lbLabel" class="lb-input" type="text" placeholder="VD: ⚡ Vô hiệu hoá phiên...">
+          </div>
+          <div class="lb-actions">
+            <button id="lbCancelBtn" class="btn">Huỷ</button>
+            <button id="lbSaveBtn" class="btn btn-portal">✓ Gắn liên kết ngay</button>
+          </div>
+        </div>
+    `;
+
+    if (outLinks.length) {
+      html += `<div class="subchart-list" style="margin-top:8px">`;
+      outLinks.forEach((l) => {
+        const tf = getFlowById(l.toChart);
+        const tn = getNodeInFlow(l.toChart, l.toNode);
+        if (!tf) return;
+        const cls = l.relation === "impact" ? "is-impact" : l.relation === "read" ? "is-read" : "";
+        html += `
+          <div class="subchart-card ${cls}">
+            <div>
+              <div class="subchart-card-title">${l.relation === "impact" ? "⚡ " : l.relation === "read" ? "🔗 " : "↳ "}Chart ${esc(tf.num)}: ${esc(tn ? tn.title : tf.title)}</div>
+              <div class="subchart-card-sub">${esc(l.label)}</div>
+            </div>
+            <div style="display:flex;gap:5px;flex-shrink:0">
+              <button class="btn ${l.relation === "impact" ? "btn-impact" : "btn-portal"}" data-drill-id="${esc(l.id)}">Bay tới ↗</button>
+              <button class="btn btn-icon" data-del-link="${esc(l.id)}" title="Gỡ liên kết">✕</button>
+            </div>
+          </div>
+        `;
+      });
+      html += `</div>`;
+    } else {
+      html += `<p style="font-size:12px;color:var(--fg-subtle);margin-top:4px">Ô này chưa có liên kết sang Chart khác. Bấm <strong>+ Nối tới Chart khác</strong> để thử nối sống ngay!</p>`;
+    }
+    html += `</div>`;
+
+    html += `
+      <div class="sec-block">
+        <h3>Ô này làm gì?</h3>
+        <p>${esc(node.summary)}</p>
+      </div>
+    `;
+    if (node.details?.length) {
+      html += `<div class="sec-block"><h3>Chi tiết</h3><ul class="detail-list">${node.details.map((d) => `<li>${d}</li>`).join("")}</ul></div>`;
+    }
+
+    inspectorBody.innerHTML = html;
+
+    const tcSel = $("lbTargetChart"), tnSel = $("lbTargetNode");
+    const syncNodes = () => {
+      const tf = getFlowById(tcSel.value);
+      if (!tf) return;
+      tnSel.innerHTML = tf.nodes.map((tn) => `<option value="${esc(tn.id)}">${esc(tn.title)}</option>`).join("");
+    };
+    if (tcSel) { syncNodes(); tcSel.addEventListener("change", syncNodes); }
+
+    $("toggleLinkBuilderBtn")?.addEventListener("click", () => $("linkBuilderBox").classList.toggle("hidden"));
+    $("lbCancelBtn")?.addEventListener("click", () => $("linkBuilderBox").classList.add("hidden"));
+    $("lbSaveBtn")?.addEventListener("click", () => {
+      const rel = $("lbRel").value;
+      const toChart = tcSel.value;
+      const toNode = tnSel.value;
+      const tf = getFlowById(toChart);
+      const label = ($("lbLabel").value || "").trim() || (rel === "impact" ? `⚡ Tác động ${tf?.num}` : `Liên kết ${tf?.num}`);
+      allLinks.push({ id: "lnk_dyn_" + Date.now(), fromChart: flowId, fromNode: node.id, toChart, toNode, label, relation: rel });
+      renderCurrentChartSync(false);
+      renderNodeInspector(node, flowId, isPortalPreview);
+      showToast(`Đã nối "${node.title}" → Chart ${tf?.num}! Cả 2 Chart đều đã tự động cập nhật!`);
+    });
+
+    inspectorBody.querySelectorAll("[data-drill-id]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const lnk = allLinks.find((l) => l.id === btn.dataset.drillId);
+        if (lnk) drillIntoLink(lnk, nodeElMap.get(node.id));
+      });
+    });
+    inspectorBody.querySelectorAll("[data-del-link]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const i = allLinks.findIndex((l) => l.id === btn.dataset.delLink);
+        if (i >= 0) {
+          allLinks.splice(i, 1);
+          renderCurrentChartSync(false);
+          renderNodeInspector(node, flowId, isPortalPreview);
+          showToast("Đã gỡ liên kết");
+        }
+      });
+    });
+  };
+
+  const selectNode = (nodeId, shouldCenter) => {
+    const flow = getFlowById(state.currentChartId);
+    const node = flow?.nodes.find((n) => n.id === nodeId);
+    if (!node) {
+      state.selectedId = null;
+      updateSelectionStyles();
+      renderOverviewInspector();
+      if (!state.inspectorPinned) openInspector(false);
+      return;
+    }
+    state.selectedId = nodeId;
+    openInspector(true);
+    updateSelectionStyles();
+    renderNodeInspector(node);
+    if (shouldCenter) centerOnNode(nodeId);
+  };
+
+  // --- Graph Map Modal ---
+  const renderGraphModal = () => {
+    const pos = {
+      main: { x: 40, y: 95 },
+      chart_a1: { x: 310, y: 20 },
+      chart_b1: { x: 580, y: 95 },
+      chart_c1: { x: 310, y: 175 }
+    };
+    const bw = 175, bh = 54;
+    let paths = "";
+    const pairMap = new Map();
+    allLinks.forEach((l) => {
+      const k = `${l.fromChart}::${l.toChart}::${l.relation}`;
+      pairMap.set(k, (pairMap.get(k) || 0) + 1);
+    });
+    pairMap.forEach((cnt, key) => {
+      const [fc, tc, rel] = key.split("::");
+      const p1 = pos[fc], p2 = pos[tc];
+      if (!p1 || !p2) return;
+      const color = rel === "impact" ? "var(--impact)" : rel === "read" ? "var(--read)" : "var(--portal)";
+      const marker = rel === "impact" ? "mapArrImpact" : rel === "read" ? "mapArrRead" : "mapArrDrill";
+      const x1 = p1.x + bw / 2, y1 = p1.y + bh / 2;
+      const x2 = p2.x + bw / 2, y2 = p2.y + bh / 2;
+      // Compute clean side attachment
+      let sx = p1.x + bw, sy = p1.y + bh / 2, ex = p2.x, ey = p2.y + bh / 2;
+      if (fc === "chart_c1" && tc === "chart_a1") {
+        sx = p1.x + bw / 2; sy = p1.y; ex = p2.x + bw / 2; ey = p2.y + bh;
+      }
+      const mx = (sx + ex) / 2, my = (sy + ey) / 2;
+      const d = (fc === "chart_c1" && tc === "chart_a1")
+        ? `M ${sx} ${sy} L ${ex} ${ey}`
+        : `M ${sx} ${sy} C ${mx} ${sy}, ${mx} ${ey}, ${ex} ${ey}`;
+      const lbl = (rel === "impact" ? "⚡ " : "") + `${cnt} link`;
+      paths += `
+        <path d="${d}" fill="none" stroke="${color}" stroke-width="${rel === "impact" ? 2.6 : 2}" ${rel !== "drill" ? 'stroke-dasharray="6 4"' : ""} marker-end="url(#${marker})" />
+        <rect x="${mx - 28}" y="${my - 10}" width="56" height="20" rx="10" fill="var(--surface)" stroke="${color}" />
+        <text x="${mx}" y="${my + 0.5}" text-anchor="middle" dominant-baseline="central" font-size="10.5" font-weight="700" fill="${color}">${lbl}</text>
+      `;
+    });
+
+    let nodesSvg = "";
+    window.FLOWS.forEach((f) => {
+      const p = pos[f.id] || { x: 40, y: 20 };
+      const isCur = f.id === state.currentChartId;
+      nodesSvg += `
+        <g data-map-open="${esc(f.id)}" style="cursor:pointer">
+          <rect x="${p.x}" y="${p.y}" width="${bw}" height="${bh}" rx="10"
+            fill="${isCur ? "var(--accent-soft)" : "var(--surface)"}"
+            stroke="${isCur ? "var(--accent)" : f.dotColor}" stroke-width="${isCur ? 2.4 : 1.7}" />
+          <text x="${p.x + 12}" y="${p.y + 21}" font-size="10.5" font-weight="800" fill="${f.dotColor}" font-family="var(--font-mono)">${esc(f.num)}</text>
+          <text x="${p.x + 12}" y="${p.y + 39}" font-size="12" font-weight="700" fill="var(--fg)">${esc(f.title.replace(/^Chart [A-Z0-9]+ — /, "").slice(0, 22))}</text>
+        </g>
+      `;
+    });
+
+    graphModalBody.innerHTML = `
+      <div class="map-svg-box">
+        <svg viewBox="0 0 790 250" width="790" height="250" style="width:100%;height:250px;min-width:680px;display:block">
+          <defs>
+            <marker id="mapArrDrill" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--portal)"/></marker>
+            <marker id="mapArrImpact" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--impact)"/></marker>
+            <marker id="mapArrRead" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="var(--read)"/></marker>
+          </defs>
+          ${paths}
+          ${nodesSvg}
+        </svg>
+      </div>
+      <div>
+        <h3 style="margin:0 0 8px;font-size:12px;text-transform:uppercase;color:var(--fg-subtle)">Toàn bộ liên kết trong Graph (${allLinks.length})</h3>
+        <div class="map-links-table">
+          ${allLinks.map((l) => {
+            const sf = getFlowById(l.fromChart), sn = getNodeInFlow(l.fromChart, l.fromNode);
+            const tf = getFlowById(l.toChart), tn = getNodeInFlow(l.toChart, l.toNode);
+            if (!sf || !sn || !tf) return "";
+            const tCls = l.relation === "impact" ? "target-impact" : l.relation === "read" ? "target-read" : "target-drill";
+            return `
+              <div class="map-link-row">
+                <div class="map-link-flow">
+                  <span class="map-link-pill">${esc(sf.num)} · ${esc(sn.title)}</span>
+                  <span style="font-weight:800;color:${l.relation === "impact" ? "var(--impact)" : l.relation === "read" ? "var(--read)" : "var(--portal)"}">${l.relation === "impact" ? "⚡──▶" : "──▶"}</span>
+                  <span class="map-link-pill ${tCls}">${esc(tf.num)}${tn ? " · " + esc(tn.title) : ""}</span>
+                  <span style="color:var(--fg-subtle);font-size:11.3px">(${esc(l.label)})</span>
+                </div>
+                <button class="btn ${l.relation === "impact" ? "btn-impact" : "btn-portal"}" style="padding:3px 9px;font-size:11.5px" data-map-try="${esc(l.id)}">Chạy FLIP Zoom ↗</button>
+              </div>
+            `;
+          }).join("")}
+        </div>
+      </div>
+    `;
+
+    graphModalBody.querySelectorAll("[data-map-open]").forEach((el) => {
+      el.addEventListener("click", () => { graphModal.classList.remove("open"); openChartDirectly(el.dataset.mapOpen); });
+    });
+    graphModalBody.querySelectorAll("[data-map-try]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const lnk = allLinks.find((l) => l.id === btn.dataset.mapTry);
+        if (!lnk) return;
+        graphModal.classList.remove("open");
+        openChartDirectly(lnk.fromChart);
+        setTimeout(() => drillIntoLink(lnk), 120);
+      });
+    });
+  };
+
+  $("graphMapBtn").addEventListener("click", () => { renderGraphModal(); graphModal.classList.add("open"); });
+  $("closeGraphModalBtn").addEventListener("click", () => graphModal.classList.remove("open"));
+  graphModal.addEventListener("click", (e) => { if (e.target === graphModal) graphModal.classList.remove("open"); });
+  $("copyLinksJsonBtn").addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(JSON.stringify(allLinks, null, 2)); showToast("Đã copy JSON CHART_LINKS!"); } catch {}
+  });
+
+  // --- Pan & Zoom ---
+  stageWrap.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    if (e.ctrlKey || e.metaKey) zoomAt(e.deltaY < 0 ? 1.12 : 1 / 1.12, e.clientX, e.clientY);
+    else if (e.shiftKey && Math.abs(e.deltaX) < 1) { state.tx -= e.deltaY; applyTransform(); }
+    else { state.tx -= e.deltaX; state.ty -= e.deltaY; applyTransform(); }
+  }, { passive: false });
+
+  stageWrap.addEventListener("dragstart", (e) => e.preventDefault());
+  stageWrap.addEventListener("selectstart", (e) => e.preventDefault());
+
+  const activePointers = new Map();
+  let activePointerId = null, capturedPointer = false, lastPinchDist = null, lastPinchMid = null;
+  const endPan = () => {
+    if (!state.isPanning) return;
+    state.isPanning = false;
+    stageWrap.classList.remove("panning");
+    if (capturedPointer && activePointerId !== null) try { stageWrap.releasePointerCapture(activePointerId); } catch {}
+    activePointerId = null; capturedPointer = false;
+    if (state.panMoved) setTimeout(() => (state.panMoved = false), 40);
+  };
+  stageWrap.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || e.target.closest(".stage-controls") || e.target.closest(".stage-legend")) return;
+    e.preventDefault();
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePointers.size === 2) {
+      const [p1, p2] = [...activePointers.values()];
+      lastPinchDist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+      lastPinchMid = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+      state.panMoved = true;
+      return;
+    }
+    state.isPanning = true; state.panMoved = false; activePointerId = e.pointerId; capturedPointer = false;
+    state.panStartX = e.clientX; state.panStartY = e.clientY; state.origTx = state.tx; state.origTy = state.ty;
+    stageWrap.classList.add("panning");
+  });
+  window.addEventListener("pointermove", (e) => {
+    if (activePointers.has(e.pointerId)) activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (activePointers.size === 2) {
+      const [p1, p2] = [...activePointers.values()];
+      const dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+      const mid = { x: (p1.x + p2.x) / 2, y: (p1.y + p2.y) / 2 };
+      if (lastPinchDist && dist > 10) {
+        state.tx += mid.x - lastPinchMid.x;
+        state.ty += mid.y - lastPinchMid.y;
+        zoomAt(dist / lastPinchDist, mid.x, mid.y);
+      }
+      lastPinchDist = dist; lastPinchMid = mid;
+      return;
+    }
+    if (!state.isPanning || e.pointerId !== activePointerId) return;
+    if (e.pointerType === "mouse" && (e.buttons & 1) === 0) { endPan(); return; }
+    const dx = e.clientX - state.panStartX, dy = e.clientY - state.panStartY;
+    if (!state.panMoved && Math.hypot(dx, dy) > 4) {
+      state.panMoved = true;
+      try { stageWrap.setPointerCapture(e.pointerId); capturedPointer = true; } catch {}
+    }
+    if (state.panMoved) { state.tx = state.origTx + dx; state.ty = state.origTy + dy; applyTransform(); }
+  });
+  const releaseTouch = (e) => {
+    activePointers.delete(e.pointerId);
+    if (activePointers.size < 2) { lastPinchDist = null; lastPinchMid = null; }
+    if (e.pointerId === activePointerId) endPan();
+  };
+  window.addEventListener("pointerup", releaseTouch);
+  window.addEventListener("pointercancel", releaseTouch);
+  stageWrap.addEventListener("lostpointercapture", endPan);
+  window.addEventListener("blur", () => { activePointers.clear(); lastPinchDist = null; endPan(); });
+  stageWrap.addEventListener("click", (e) => {
+    if (state.panMoved) return;
+    if (!e.target.closest(".fc-node") && !e.target.closest(".stage-controls") && state.selectedId) selectNode(null, false);
+  });
+
+  // --- Controls & Search & Shortcuts ---
+  $("zoomInBtn").addEventListener("click", () => { const r = stageWrap.getBoundingClientRect(); zoomAt(1.2, r.left + r.width / 2, r.top + r.height / 2); });
+  $("zoomOutBtn").addEventListener("click", () => { const r = stageWrap.getBoundingClientRect(); zoomAt(1 / 1.2, r.left + r.width / 2, r.top + r.height / 2); });
+  $("fitBtn").addEventListener("click", fitToView);
+  $("resetZoomBtn").addEventListener("click", () => {
+    const r = stageWrap.getBoundingClientRect(), b = computeBounds();
+    state.scale = 1; state.tx = Math.max(28, (r.width - (b.maxX - b.minX)) / 2 - b.minX); state.ty = 64 - b.minY; applyTransform();
+  });
+  $("toggleInspectorBtn").addEventListener("click", () => {
+    if (state.inspectorOpen) { state.inspectorPinned = false; openInspector(false); }
+    else { state.inspectorPinned = true; openInspector(true); }
+  });
+  $("closeInspectorBtn").addEventListener("click", () => { state.inspectorPinned = false; openInspector(false); });
+
+  const searchIndex = [];
+  window.FLOWS.forEach((f) => f.nodes.forEach((n) => searchIndex.push({ flowId: f.id, flowNum: f.num, node: n, hay: [n.title, n.sub, n.tag, n.summary, ...(n.details || [])].join(" ").toLowerCase() })));
+  const renderSearch = (q) => {
+    const term = q.trim().toLowerCase();
+    if (!term) { searchResults.classList.remove("open"); return; }
+    const hits = searchIndex.filter((x) => x.hay.includes(term)).slice(0, 12);
+    searchResults.innerHTML = hits.length
+      ? hits.map((m) => `<button class="search-item" data-f="${esc(m.flowId)}" data-n="${esc(m.node.id)}"><span class="search-item-head"><span>${esc(m.node.title)}</span><span class="search-item-tab">${esc(m.flowNum)}</span></span><span class="search-item-sub">${esc(m.node.summary)}</span></button>`).join("")
+      : `<div style="padding:12px;text-align:center;color:var(--fg-subtle);font-size:12px">Không tìm thấy "${esc(q)}"</div>`;
+    searchResults.classList.add("open");
+    searchResults.querySelectorAll(".search-item").forEach((b) => b.addEventListener("click", () => {
+      searchResults.classList.remove("open"); searchInput.blur();
+      if (b.dataset.f === state.currentChartId) selectNode(b.dataset.n, true);
+      else openChartDirectly(b.dataset.f, b.dataset.n);
+    }));
+  };
+  searchInput.addEventListener("input", (e) => renderSearch(e.target.value));
+  document.addEventListener("click", (e) => { if (!e.target.closest(".search-wrap")) searchResults.classList.remove("open"); });
+
+  window.addEventListener("keydown", (e) => {
+    if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") {
+      if (e.key === "Escape") { searchResults.classList.remove("open"); e.target.blur(); }
+      return;
+    }
+    if (e.key === "/") { e.preventDefault(); searchInput.focus(); }
+    else if (e.key === "m" || e.key === "M") setClickMode(state.clickMode === "subchart" ? "detail" : "subchart");
+    else if (e.key === "Backspace" && state.navStack.length > 0) { e.preventDefault(); zoomOutToDepth(state.navStack.length - 1); }
+    else if (e.key === "Escape") {
+      if (graphModal.classList.contains("open")) graphModal.classList.remove("open");
+      else if (state.selectedId) selectNode(null, false);
+    } else if (e.key === "f" || e.key === "F") fitToView();
+  });
+
+  // --- Boot ---
+  setClickMode("subchart", true);
+  openInspector(false);
+  renderTabs();
+  renderBreadcrumbs();
+  renderCurrentChartSync(true);
+  renderOverviewInspector();
+})();
+</script>
+</body>
+</html>
